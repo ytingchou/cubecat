@@ -140,7 +140,8 @@
     "valuesPosition": {
       "enum": [
         "inner",
-        "outer"
+        "outer",
+        "rows"
       ]
     },
     "subtotals": {
@@ -237,6 +238,12 @@
         "value": {
           "type": "number"
         }
+      }
+    },
+    "subtotalAgg": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
       }
     }
   },

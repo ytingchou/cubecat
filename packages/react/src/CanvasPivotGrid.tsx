@@ -15,7 +15,15 @@ import {
   rowHeaderLevels,
 } from "./header.js";
 
-export interface CanvasPivotGridProps extends PivotGridProps {
+export interface CanvasPivotGridProps
+  extends Omit<PivotGridProps, "conditionalFormat"> {
+  /**
+   * Excel conditional formatting over data cells. "iconSet" is the
+   * KPI variant: ▲ (top tertile, green) / ● (middle, amber) /
+   * ▼ (bottom tertile, red) by percentile within each result
+   * column, drawn at the cell's left; the value stays right-aligned.
+   */
+  conditionalFormat?: "dataBar" | "colorScale" | "iconSet";
   theme?: {
     background?: string;
     headerBackground?: string;
@@ -87,16 +95,44 @@ export function CanvasPivotGrid({
   );
   const columnRanges = useMemo(() => {
     if (!conditionalFormat) return null;
-    const ranges: Array<{ min: number; max: number }> = [];
+    const ranges: Array<{
+      min: number;
+      max: number;
+      /** Tertile thresholds for iconSet (33rd / 66th percentile). */
+      low: number;
+      high: number;
+      count: number;
+    }> = [];
     for (let c = 0; c < result.columnCount; c++) {
       let min = Number.POSITIVE_INFINITY;
       let max = Number.NEGATIVE_INFINITY;
+      // Sorting is only paid for iconSet percentiles; dataBar and
+      // colorScale need just min/max.
+      const values: number[] | null =
+        conditionalFormat === "iconSet" ? [] : null;
       for (let r = 0; r < result.rowCount; r++) {
         if (result.rowKinds[r] !== "data") continue;
         const v = result.cells[r * result.columnCount + c]!;
-        if (!Number.isNaN(v)) { min = Math.min(min, v); max = Math.max(max, v); }
+        if (!Number.isNaN(v)) {
+          min = Math.min(min, v);
+          max = Math.max(max, v);
+          values?.push(v);
+        }
       }
-      ranges.push({ min, max });
+      let low = Number.NaN;
+      let high = Number.NaN;
+      if (values && values.length > 0) {
+        values.sort((a, b) => a - b);
+        const percentile = (p: number): number => {
+          const idx = p * (values.length - 1);
+          const lo = Math.floor(idx);
+          const hi = Math.ceil(idx);
+          return values[lo]! + (values[hi]! - values[lo]!) * (idx - lo);
+        };
+        low = percentile(1 / 3);
+        high = percentile(2 / 3);
+      }
+      ranges.push({ min, max, low, high, count: values?.length ?? 0 });
     }
     return ranges;
   }, [result, conditionalFormat]);
@@ -183,7 +219,7 @@ export function CanvasPivotGrid({
         } else if (isTotalRow || isTotalCol || isSubtotalRow) {
           ctx.fillStyle = theme.totalBackground;
           ctx.fillRect(x, y, columnWidth, rowHeight);
-        } else if (columnRanges) {
+        } else if (columnRanges && conditionalFormat !== "iconSet") {
           const v = result.cells[r * result.columnCount + c]!;
           const range = columnRanges[c]!;
           if (!Number.isNaN(v) && range.max > range.min) {
@@ -203,10 +239,52 @@ export function CanvasPivotGrid({
         ctx.strokeRect(x + 0.5, y + 0.5, columnWidth, rowHeight);
         const value = cellAt(result, r, c);
         const exact = result.exactText?.[r * result.columnCount + c];
+        // KPI icon by tertile within the column. Subtotal/grand-total
+        // rows (and the grand-total column) get no icon, matching the
+        // other conditional formats; blank cells get none either.
+        let iconInset = 0;
+        if (
+          conditionalFormat === "iconSet" &&
+          columnRanges &&
+          !isTotalRow &&
+          !isSubtotalRow &&
+          !isTotalCol &&
+          !Number.isNaN(value)
+        ) {
+          const range = columnRanges[c]!;
+          const cy = y + rowHeight / 2;
+          const cx = x + 11;
+          const s = 5; // icon half-size
+          ctx.beginPath();
+          if (range.count < 3 || range.max <= range.min) {
+            // No spread to rank against: neutral middle marker.
+            ctx.fillStyle = "#d97706";
+            ctx.arc(cx, cy, s - 1, 0, Math.PI * 2);
+          } else if (value >= range.high) {
+            ctx.fillStyle = "#16a34a";
+            ctx.moveTo(cx, cy - s);
+            ctx.lineTo(cx + s, cy + s);
+            ctx.lineTo(cx - s, cy + s);
+            ctx.closePath();
+          } else if (value >= range.low) {
+            ctx.fillStyle = "#d97706";
+            ctx.arc(cx, cy, s - 1, 0, Math.PI * 2);
+          } else {
+            ctx.fillStyle = "#dc2626";
+            ctx.moveTo(cx, cy + s);
+            ctx.lineTo(cx + s, cy - s);
+            ctx.lineTo(cx - s, cy - s);
+            ctx.closePath();
+          }
+          ctx.fill();
+          iconInset = 18;
+        }
         if (exact || !Number.isNaN(value)) {
           ctx.fillStyle = theme.text;
           ctx.font = isTotalRow || isTotalCol || isSubtotalRow ? `700 ${theme.font}` : theme.font;
-          clipText(exact ?? formatter.format(value), x, y + rowHeight / 2, columnWidth, "right");
+          // Shift the clip window past the icon so long numbers
+          // truncate instead of painting over it; right edge unchanged.
+          clipText(exact ?? formatter.format(value), x + iconInset, y + rowHeight / 2, columnWidth - iconInset, "right");
           ctx.font = theme.font;
         }
       }

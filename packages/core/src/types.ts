@@ -50,6 +50,12 @@ export interface MeasureSpec {
   /** Display name. Defaults to `${agg} of ${field}` (Excel wording). */
   alias?: string;
   showAs?: ShowAs;
+  /**
+   * Custom summary (DevExpress custom summaries): name of a function
+   * registered via pivot options.customAggregators. The spec stays
+   * declarative — code is supplied by the host, never serialized.
+   */
+  customAgg?: string;
   /** Intl.NumberFormat options, kept JSON-serializable on purpose. */
   format?: Intl.NumberFormatOptions & { locale?: string };
 }
@@ -105,13 +111,15 @@ export interface PivotSpec {
   topNOthers?: boolean;
   /** Filter by summaries: keep row groups whose measure total passes. */
   summaryFilter?: { measure: string; op: "gt" | "gte" | "lt" | "lte"; value: number };
+  /** Custom totals: subtotal aggregation override per measure alias. */
+  subtotalAgg?: Record<string, Aggregator>;
   /**
    * Where measures sit in the column header hierarchy.
    * "inner" (default, Excel): Month → Measure.
    * "outer" (DevExpress-style double header): Measure → Month, e.g.
    * first header row Price | Cost, second row 202501…202612 under each.
    */
-  valuesPosition?: "inner" | "outer";
+  valuesPosition?: "inner" | "outer" | "rows";
   /**
    * Subtotal row per first row-dimension group (Excel outline).
    * "bottom" (default when true) places it after the group's rows.
@@ -177,7 +185,7 @@ export interface PivotResult {
   columnCount: number;
   hasRowGrandTotal: boolean;
   hasColumnGrandTotal: boolean;
-  valuesPosition: "inner" | "outer";
+  valuesPosition: "inner" | "outer" | "rows";
   /** Per-row kind for outline rendering. */
   rowKinds: Array<"data" | "subtotal" | "grandTotal">;
   stats: {

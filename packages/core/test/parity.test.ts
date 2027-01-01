@@ -48,3 +48,38 @@ describe("VCL parity semantics", () => {
     expect(w.rowKeys[0]![0]).toMatch(/2026-W\d{2}/);
   });
 });
+
+describe("VCL parity batch 2", () => {
+  it("custom summary via registered function", () => {
+    const r = pivot(table, { version: 1, rows: ["region"], columns: [],
+      values: [{ field: "sales", agg: "sum", alias: "Range", customAgg: "range" }] },
+      { customAggregators: { range: (v) => Math.max(...v) - Math.min(...v) } });
+    const north = r.rowKeys.findIndex((k) => k[0] === "North");
+    expect(r.cells[north * r.columnCount]).toBe(200);
+  });
+  it("custom totals: subtotal uses avg instead of sum", () => {
+    const r = pivot(table, { ...base, subtotals: true, subtotalAgg: { Sales: "avg" } });
+    const sub = r.rowKeys.findIndex((k) => k[1] === "North Subtotal");
+    expect(r.cells[sub * r.columnCount]).toBe(200); // avg(100,300)
+  });
+  it("multi-level subtotals for three row dimensions", () => {
+    const t = ColumnarTable.fromRows([
+      { a: "X", b: "P", c: "1", v: 10 }, { a: "X", b: "P", c: "2", v: 20 },
+      { a: "X", b: "Q", c: "1", v: 5 }, { a: "Y", b: "P", c: "1", v: 7 },
+    ]);
+    const r = pivot(t, { version: 1, rows: ["a", "b", "c"], columns: [],
+      values: [{ field: "v", agg: "sum", alias: "V" }], subtotals: true });
+    const subs = r.rowKeys.filter((_, i) => r.rowKinds[i] === "subtotal");
+    expect(subs.length).toBeGreaterThanOrEqual(3);
+    expect(r.rowKeys.some((k) => k[2] === "P Subtotal")).toBe(true);
+    expect(r.rowKeys.some((k) => k[1] === "X Subtotal")).toBe(true);
+  });
+  it("measure-in-rows", () => {
+    const r = pivot(table, { version: 1, rows: ["region"], columns: [],
+      values: [{ field: "sales", agg: "sum", alias: "Sales" },
+               { field: "sales", agg: "avg", alias: "Avg" }],
+      valuesPosition: "rows" });
+    expect(r.rowKeys.some((k) => k[1] === "Avg")).toBe(true);
+    expect(r.columnCount).toBe(2); // value + row grand total
+  });
+});

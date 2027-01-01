@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.9.0 — 2027-01-01 (remaining VCL gaps)
+
+- Custom summaries: MeasureSpec.customAgg + host-registered
+  functions via pivot options (spec stays declarative).
+- Custom totals: subtotalAgg override per measure alias.
+- Multi-level subtotals (every prefix level, top or bottom).
+- Measure-in-rows (valuesPosition: "rows").
+- KPI icon-set conditional format in CanvasPivotGrid.
+- Styled XLSX: header/total styles, number formats, merged
+  headers, freeze panes, outline levels (openpyxl-verified).
+- Remaining vs VCL: OLAP mode (deliberate non-goal, ADR-0003),
+  field groups, in-cell editor types, print preview.
+
 ## 0.8.0 — 2027-01-01 (VCL PivotGrid parity batch)
 
 - Show-as: percentOfParentRowTotal, percentOfParentColumnTotal,
