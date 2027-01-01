@@ -1,0 +1,36 @@
+{
+  "description": "Columnar pivot engine: dictionary-encoded typed arrays, zero framework dependencies, SSR-safe.",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "pivot",
+    "olap",
+    "grid",
+    "columnar",
+    "analytics",
+    "excel",
+    "devexpress"
+  ],
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "name": "@cubecat/core",
+  "scripts": {
+    "build": "tsc -b ."
+  },
+  "sideEffects": false,
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "version": "0.1.0"
+}

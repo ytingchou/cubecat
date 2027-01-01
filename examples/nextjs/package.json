@@ -1,0 +1,13 @@
+{
+  "name": "cubecat-example-nextjs",
+  "private": true,
+  "scripts": { "dev": "next dev", "build": "next build" },
+  "dependencies": {
+    "@cubecat/core": "*",
+    "@cubecat/next": "*",
+    "@cubecat/react": "*",
+    "next": "^15.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

@@ -1,0 +1,10 @@
+name: Feature request
+description: Propose a capability (check docs/ROADMAP.md parity matrix first)
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: Problem / Excel or DevExpress behavior to match }
+    validations: { required: true }
+  - type: textarea
+    id: spec
+    attributes: { label: Proposed PivotSpec surface (JSON) }

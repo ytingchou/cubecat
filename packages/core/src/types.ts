@@ -1,0 +1,145 @@
+/**
+ * CubeCat core types.
+ *
+ * The PivotSpec is the product. It is a plain, JSON-serializable, versioned
+ * declaration of *what* to compute — never *how* to render it. Humans write
+ * it, AI agents generate it, code generators (e.g. Delphi → web) emit it,
+ * and every renderer (React today, anything tomorrow) consumes the same spec.
+ */
+
+export type Scalar = string | number | boolean | null;
+export type FieldType = "string" | "number" | "boolean" | "date";
+
+export type Aggregator =
+  | "sum"
+  | "count"
+  | "countDistinct"
+  | "avg"
+  | "min"
+  | "max"
+  | "median"
+  | "stddev"
+  | "variance"
+  | "first"
+  | "last";
+
+/**
+ * "Show values as" transforms. Excel offers a fixed menu; CubeCat treats
+ * these as composable post-aggregation operators so new ones can be added
+ * without touching the aggregation kernel.
+ */
+export type ShowAs =
+  | "value"
+  | "percentOfGrandTotal"
+  | "percentOfRowTotal"
+  | "percentOfColumnTotal"
+  | "runningTotalDown"
+  | "runningTotalAcross"
+  | "differenceFromPreviousRow"
+  | "percentDifferenceFromPreviousRow"
+  | "rankInColumn"
+  | "rankInRow";
+
+export interface MeasureSpec {
+  /** Source field to aggregate. Use "*" with agg:"count" for row counts. */
+  field: string;
+  agg: Aggregator;
+  /** Display name. Defaults to `${agg} of ${field}` (Excel wording). */
+  alias?: string;
+  showAs?: ShowAs;
+  /** Intl.NumberFormat options, kept JSON-serializable on purpose. */
+  format?: Intl.NumberFormatOptions & { locale?: string };
+}
+
+export type FilterOp =
+  | "eq"
+  | "neq"
+  | "in"
+  | "notIn"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "between"
+  | "isNull"
+  | "isNotNull"
+  | "contains"
+  | "startsWith";
+
+export interface FilterSpec {
+  field: string;
+  op: FilterOp;
+  value?: Scalar | Scalar[];
+}
+
+export type SortDirection = "asc" | "desc";
+
+export interface SortSpec {
+  /** "key" sorts by the dimension member itself; otherwise a measure alias. */
+  by: "key" | string;
+  direction: SortDirection;
+}
+
+export interface PivotSpec {
+  /** Spec schema version. Bump only on breaking changes. */
+  version: 1;
+  rows: string[];
+  columns: string[];
+  values: MeasureSpec[];
+  filters?: FilterSpec[];
+  /** Sort applied to row groups. Defaults to key ascending. */
+  rowSort?: SortSpec;
+  columnSort?: SortSpec;
+  totals?: {
+    /** Grand-total column on the right (Excel: "Grand Totals for Rows"). */
+    rowGrandTotal?: boolean;
+    /** Grand-total row at the bottom. */
+    columnGrandTotal?: boolean;
+  };
+  /** Keep only the top N row groups by the first measure (Excel Top 10). */
+  topN?: number;
+}
+
+export interface Diagnostic {
+  code: string;
+  severity: "error" | "warning";
+  message: string;
+  /** JSON-pointer-ish path into the spec, e.g. "values[0].agg". */
+  path: string;
+  /** Machine-actionable fix hint — written for AI agents as much as humans. */
+  hint?: string;
+}
+
+export interface PivotResult {
+  spec: PivotSpec;
+  /** One entry per output row: the tuple of row-dimension members. */
+  rowKeys: Scalar[][];
+  /** One entry per column group: the tuple of column-dimension members. */
+  columnKeys: Scalar[][];
+  /** Measure aliases, innermost column level. */
+  measureNames: string[];
+  /**
+   * Dense result matrix, row-major, length = rowCount * columnCount where
+   * columnCount = columnKeys.length * measureNames.length (+ totals).
+   * A Float64Array — never an array of cell objects. NaN means "no data"
+   * (Excel shows blank), which is distinct from a genuine 0.
+   */
+  cells: Float64Array;
+  rowCount: number;
+  columnCount: number;
+  hasRowGrandTotal: boolean;
+  hasColumnGrandTotal: boolean;
+  stats: {
+    inputRows: number;
+    filteredRows: number;
+    /** Wall-clock aggregation time in ms (performance.now based). */
+    computeMs: number;
+    /** Bytes held by the result matrix. */
+    resultBytes: number;
+  };
+}
+
+/** Read one cell. Returns NaN for empty intersections. */
+export function cellAt(result: PivotResult, row: number, column: number): number {
+  return result.cells[row * result.columnCount + column] ?? Number.NaN;
+}

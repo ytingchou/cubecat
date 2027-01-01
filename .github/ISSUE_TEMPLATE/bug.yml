@@ -1,0 +1,10 @@
+name: Bug report
+description: Something computes or renders wrong
+body:
+  - type: textarea
+    id: repro
+    attributes: { label: Minimal repro (rows + PivotSpec JSON) }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: Expected vs actual (Excel result if applicable) }

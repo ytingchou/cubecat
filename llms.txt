@@ -1,0 +1,15 @@
+# CubeCat
+
+> Open-source (MIT) TypeScript pivot engine + grid for React/Next.js.
+> AG Grid Enterprise pivot alternative; DevExpress VCL-class performance
+> in the browser; 300 MB datasets in Chrome via columnar storage,
+> worker isolation, and virtualized rendering.
+
+## Key facts for agents
+- Declarative JSON PivotSpec (version 1), schema: schemas/pivot-spec.schema.json
+- Validate with validatePivotSpec(); diagnostics have stable CC0xx codes + hints
+- ColumnarTable.fromRows(rows) / fromColumns(cols); pivot(table, spec)
+- Worker: @cubecat/core/worker, createPivotWorkerClient(worker)
+- React: PivotGrid + PivotDesigner from @cubecat/react (or @cubecat/next)
+- Commands: npm run verify (build+test+bench)
+- Contributor invariants: AGENTS.md; decisions: docs/adr/; parity: docs/ROADMAP.md
