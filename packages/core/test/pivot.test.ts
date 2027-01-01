@@ -103,3 +103,33 @@ describe("pivot kernel", () => {
     expect(diagnostics[0]?.hint).toContain("region");
   });
 });
+
+describe("valuesPosition outer (double header)", () => {
+  it("lays out Measure → Month blocks with per-measure totals", () => {
+    const table = ColumnarTable.fromRows([
+      { region: "N", month: "202501", price: 10, cost: 6 },
+      { region: "N", month: "202502", price: 20, cost: 9 },
+      { region: "S", month: "202501", price: 5, cost: 2 },
+    ]);
+    const result = pivot(table, {
+      version: 1,
+      rows: ["region"],
+      columns: ["month"],
+      values: [
+        { field: "price", agg: "sum", alias: "Price" },
+        { field: "cost", agg: "sum", alias: "Cost" },
+      ],
+      valuesPosition: "outer",
+    });
+    // Columns: Price[202501,202502,Total] Cost[202501,202502,Total]
+    expect(result.columnCount).toBe(6);
+    expect(result.columnKeys[0]).toEqual(["Price", "202501"]);
+    expect(result.columnKeys[2]).toEqual(["Cost", "202501"]);
+    expect(cellAt(result, 0, 0)).toBe(10);
+    expect(cellAt(result, 0, 1)).toBe(20);
+    expect(cellAt(result, 0, 2)).toBe(30); // Price total
+    expect(cellAt(result, 0, 3)).toBe(6);
+    expect(cellAt(result, 0, 5)).toBe(15); // Cost total
+    expect(Number.isNaN(cellAt(result, 1, 1))).toBe(true); // S has no 202502
+  });
+});

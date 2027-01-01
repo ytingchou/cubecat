@@ -9,6 +9,11 @@ import {
 } from "react";
 import { cellAt, type PivotResult } from "@cubecat/core";
 import type { PivotGridProps } from "./PivotGrid.js";
+import {
+  headerLevelCount,
+  headerSpans,
+  rowHeaderLevels,
+} from "./header.js";
 
 export interface CanvasPivotGridProps extends PivotGridProps {
   theme?: {
@@ -76,7 +81,8 @@ export function CanvasPivotGrid({
     () => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
     [locale],
   );
-  const headerHeight = rowHeight * (result.columnKeys[0]?.length ? 2 : 1);
+  const headerLevels = headerLevelCount(result);
+  const headerHeight = rowHeight * headerLevels;
   const totalWidth = rowHeaderWidth + result.columnCount * columnWidth;
   const totalHeight = headerHeight + result.rowCount * rowHeight;
 
@@ -91,31 +97,6 @@ export function CanvasPivotGrid({
     return () => observer.disconnect();
   }, []);
 
-  const columnLabel = useCallback(
-    (column: number): string => {
-      const measure = result.measureNames[column % result.measureNames.length]!;
-      const groupIndex = Math.floor(column / result.measureNames.length);
-      if (result.hasRowGrandTotal && groupIndex === result.columnKeys.length) {
-        return `Grand Total · ${measure}`;
-      }
-      const key = result.columnKeys[groupIndex]?.join(" / ") ?? "";
-      return key ? `${key} · ${measure}` : measure;
-    },
-    [result],
-  );
-
-  const rowLabel = useCallback(
-    (row: number): string => {
-      if (result.hasColumnGrandTotal && row === result.rowCount - 1) {
-        return "Grand Total";
-      }
-      return (
-        result.rowKeys[row]?.map((k) => String(k ?? "(blank)")).join(" / ") ??
-        ""
-      );
-    },
-    [result],
-  );
 
   // Paint. Runs on scroll/selection/result change; draws viewport only.
   useEffect(() => {
@@ -171,8 +152,11 @@ export function CanvasPivotGrid({
         const x = rowHeaderWidth + c * columnWidth - scrollLeft;
         const isTotalCol =
           result.hasRowGrandTotal &&
-          Math.floor(c / result.measureNames.length) ===
-            result.columnKeys.length;
+          (result.valuesPosition === "outer"
+            ? c % (result.columnCount / result.measureNames.length) ===
+              result.columnCount / result.measureNames.length - 1
+            : Math.floor(c / result.measureNames.length) ===
+              result.columnKeys.length);
         if (r >= selR0 && r <= selR1 && c >= selC0 && c <= selC1) {
           ctx.fillStyle = theme.selectedBackground;
           ctx.fillRect(x, y, columnWidth, rowHeight);
@@ -183,35 +167,64 @@ export function CanvasPivotGrid({
         ctx.strokeStyle = theme.border;
         ctx.strokeRect(x + 0.5, y + 0.5, columnWidth, rowHeight);
         const value = cellAt(result, r, c);
-        if (!Number.isNaN(value)) {
+        const exact = result.exactText?.[r * result.columnCount + c];
+        if (exact || !Number.isNaN(value)) {
           ctx.fillStyle = theme.text;
           ctx.font = isTotalRow || isTotalCol ? `700 ${theme.font}` : theme.font;
-          clipText(formatter.format(value), x, y + rowHeight / 2, columnWidth, "right");
+          clipText(exact ?? formatter.format(value), x, y + rowHeight / 2, columnWidth, "right");
           ctx.font = theme.font;
         }
       }
-      // Row header (frozen left)
-      ctx.fillStyle = isTotalRow ? theme.totalBackground : theme.headerBackground;
-      ctx.fillRect(0, y, rowHeaderWidth, rowHeight);
-      ctx.strokeStyle = theme.border;
-      ctx.strokeRect(0.5, y + 0.5, rowHeaderWidth, rowHeight);
-      ctx.fillStyle = theme.text;
-      ctx.font = `600 ${theme.font}`;
-      clipText(rowLabel(r), 0, y + rowHeight / 2, rowHeaderWidth, "left");
-      ctx.font = theme.font;
+      // Row headers (frozen left), one column per row dimension;
+      // parent labels merge vertically across their children.
+      const levels = rowHeaderLevels(result, r);
+      const levelWidth = rowHeaderWidth / Math.max(1, levels.length);
+      levels.forEach((label, level) => {
+        const x = level * levelWidth;
+        const prev =
+          r > 0 ? rowHeaderLevels(result, r - 1).slice(0, level + 1).join(" ") : "";
+        const isSpanStart = prev !== levels.slice(0, level + 1).join(" ");
+        ctx.fillStyle = isTotalRow
+          ? theme.totalBackground
+          : theme.headerBackground;
+        ctx.fillRect(x, y, levelWidth, rowHeight);
+        ctx.strokeStyle = theme.border;
+        ctx.strokeRect(x + 0.5, y + 0.5, levelWidth, rowHeight);
+        if (isSpanStart && label) {
+          ctx.fillStyle = theme.text;
+          ctx.font = `600 ${theme.font}`;
+          clipText(label, x, y + rowHeight / 2, levelWidth, "left");
+          ctx.font = theme.font;
+        }
+      });
     }
 
-    // Column headers (frozen top)
-    for (let c = firstCol; c <= lastCol; c++) {
-      const x = rowHeaderWidth + c * columnWidth - scrollLeft;
-      ctx.fillStyle = theme.headerBackground;
-      ctx.fillRect(x, 0, columnWidth, headerHeight);
-      ctx.strokeStyle = theme.border;
-      ctx.strokeRect(x + 0.5, 0.5, columnWidth, headerHeight);
-      ctx.fillStyle = theme.text;
-      ctx.font = `600 ${theme.font}`;
-      clipText(columnLabel(c), x, headerHeight - rowHeight / 2, columnWidth, "left");
-      ctx.font = theme.font;
+    // Column headers (frozen top): merged spans per level, e.g.
+    // Price spanning 202501…202612 on the first header row.
+    for (let level = 0; level < headerLevels; level++) {
+      for (const span of headerSpans(result, level)) {
+        const x = rowHeaderWidth + span.startColumn * columnWidth - scrollLeft;
+        const w = span.span * columnWidth;
+        if (x + w < rowHeaderWidth || x > viewportWidth) continue;
+        const y = level * rowHeight;
+        ctx.fillStyle = theme.headerBackground;
+        ctx.fillRect(x, y, w, rowHeight);
+        ctx.strokeStyle = theme.border;
+        ctx.strokeRect(x + 0.5, y + 0.5, w, rowHeight);
+        if (span.label) {
+          ctx.fillStyle = theme.text;
+          ctx.font = `600 ${theme.font}`;
+          const visibleX = Math.max(x, rowHeaderWidth);
+          clipText(
+            span.label,
+            visibleX,
+            y + rowHeight / 2,
+            x + w - visibleX,
+            level === 0 && span.span > 1 ? "left" : "left",
+          );
+          ctx.font = theme.font;
+        }
+      }
     }
     // Corner
     ctx.fillStyle = theme.headerBackground;
@@ -237,8 +250,7 @@ export function CanvasPivotGrid({
     ctx.lineWidth = 1;
   }, [
     result, scroll, selection, viewportWidth, height, rowHeight,
-    columnWidth, rowHeaderWidth, headerHeight, formatter, columnLabel,
-    rowLabel, theme,
+    columnWidth, rowHeaderWidth, headerHeight, headerLevels, formatter, theme,
   ]);
 
   const moveSelection = useCallback(

@@ -1,3 +1,8 @@
+import {
+  parseDecimal,
+  type DecimalType,
+  type FieldTypeOption,
+} from "./decimal.js";
 import { ColumnarTable, type CodeArray, type Column } from "./table.js";
 import type { FieldType, Scalar } from "./types.js";
 
@@ -24,15 +29,32 @@ class ColumnBuilder {
   private valueChunk = new Float64Array(CHUNK);
   /** Stays true while every non-null value seen is numeric. */
   private allNumeric = true;
+  private allInteger = true;
+  private minValue = Number.POSITIVE_INFINITY;
+  private maxValue = Number.NEGATIVE_INFINITY;
+  private nullCount = 0;
   private sawValue = false;
   private sawBoolean = false;
   count = 0;
+  private decimalChunks: BigInt64Array[] = [];
+  private decimalMaxAbs = 0n;
+  // Decimal128 storage: hi/lo Int64 pair per value (NUMBER(20,6)
+  // scaled exceeds Int64, so one word is not enough).
+  private decimalChunk = new BigInt64Array(CHUNK * 2);
 
-  constructor(readonly name: string) {}
+  constructor(
+    readonly name: string,
+    private readonly decimal?: DecimalType,
+  ) {}
 
   append(raw: unknown): void {
+    if (this.decimal) {
+      this.appendDecimal(raw);
+      return;
+    }
     const scalar = toScalar(raw);
     if (scalar === null) {
+      this.nullCount++;
       this.pushCode(-1);
       this.pushValue(Number.NaN);
       this.count++;
@@ -40,7 +62,13 @@ class ColumnBuilder {
     }
     this.sawValue = true;
     if (typeof scalar === "boolean") this.sawBoolean = true;
-    if (typeof scalar !== "number") this.allNumeric = false;
+    if (typeof scalar !== "number") {
+      this.allNumeric = false;
+    } else {
+      if (!Number.isInteger(scalar)) this.allInteger = false;
+      if (scalar < this.minValue) this.minValue = scalar;
+      if (scalar > this.maxValue) this.maxValue = scalar;
+    }
     // Separate maps per type: no per-cell key string allocation.
     let code: number | undefined;
     if (typeof scalar === "number") {
@@ -69,7 +97,41 @@ class ColumnBuilder {
    * Float64 measure array) unless a non-numeric value later proves the
    * column is really text — then the values array is dropped at build().
    */
+  private appendDecimal(raw: unknown): void {
+    const spec = this.decimal!;
+    if (raw === null || raw === undefined || raw === "") {
+      this.nullCount++;
+      // Decimal128 null sentinel: -(2^127), outside NUMBER(38) range.
+      this.pushDecimal(-(1n << 127n));
+      this.count++;
+      return;
+    }
+    this.sawValue = true;
+    // Measure-only by default: no dictionary/codes for decimal columns.
+    // Grouping by a NUMBER(20,6) price is meaningless, and building a
+    // string dictionary per cell is what makes Oracle extracts explode.
+    const scaled = parseDecimal(raw as string | number | bigint, spec);
+    if (scaled > this.decimalMaxAbs) this.decimalMaxAbs = scaled;
+    if (-scaled > this.decimalMaxAbs) this.decimalMaxAbs = -scaled;
+    this.pushDecimal(scaled);
+    this.count++;
+  }
+
+  private pushDecimal(value: bigint): void {
+    const index = this.count % CHUNK;
+    if (index === 0 && this.count > 0) {
+      this.decimalChunks.push(this.decimalChunk);
+      this.decimalChunk = new BigInt64Array(CHUNK * 2);
+    }
+    this.decimalChunk[index * 2] = value >> 64n;
+    this.decimalChunk[index * 2 + 1] = BigInt.asIntN(64, value);
+  }
+
   appendString(text: string): void {
+    if (this.decimal) {
+      this.appendDecimal(text === "" ? null : text);
+      return;
+    }
     if (text === "") {
       this.append(null);
       return;
@@ -126,6 +188,38 @@ class ColumnBuilder {
     for (const chunk of this.codeChunks) copyChunk(chunk, CHUNK);
     copyChunk(this.codeChunk, this.codeOffset);
 
+    if (this.decimal) {
+      const flat128 = new BigInt64Array(n * 2);
+      let offset = 0;
+      for (const chunk of this.decimalChunks) {
+        flat128.set(chunk, offset);
+        offset += CHUNK * 2;
+      }
+      flat128.set(
+        this.decimalChunk.subarray(0, (n - offset / 2) * 2),
+        offset,
+      );
+      // Adaptive width: most NUMBER(20,6) prices fit scaled Int64
+      // (8 bytes/row); only truly huge values pay decimal128 (16).
+      const fitsInt64 =
+        this.decimalMaxAbs <= 9_223_372_036_854_775_807n && this.nullCount === 0;
+      let values: BigInt64Array = flat128;
+      if (fitsInt64) {
+        values = new BigInt64Array(n);
+        for (let i = 0; i < n; i++) values[i] = flat128[i * 2 + 1]!;
+      }
+      return {
+        name: this.name,
+        type: "decimal",
+        dictionary: [],
+        codes: new Uint8Array(0),
+        nullCode: 0xff,
+        values,
+        decimalScale: this.decimal.scale,
+        decimalPrecision: this.decimal.precision,
+      };
+    }
+
     const type: FieldType =
       this.sawValue && this.allNumeric
         ? "number"
@@ -133,19 +227,53 @@ class ColumnBuilder {
           ? "boolean"
           : "string";
 
-    let values = new Float64Array(0);
+    let values: Float64Array | Float32Array | Int32Array = new Float64Array(0);
     if (type === "number") {
-      values = new Float64Array(n);
+      const flat = new Float64Array(n);
       let offset = 0;
       for (const chunk of this.valueChunks) {
-        values.set(chunk, offset);
+        flat.set(chunk, offset);
         offset += CHUNK;
       }
-      values.set(this.valueChunk.subarray(0, n - offset), offset);
+      flat.set(this.valueChunk.subarray(0, n - offset), offset);
+      const fitsInt32 =
+        this.allInteger &&
+        this.minValue >= -2_147_483_648 &&
+        this.maxValue <= 2_147_483_647;
+      values = fitsInt32 ? Int32Array.from(flat, (v) => (Number.isNaN(v) ? 0 : v)) : flat;
+    }
+
+    // Measure-only optimization: a near-unique numeric column (prices,
+    // amounts) gains nothing from dictionary codes — grouping by it is
+    // meaningless and codes+dictionary would double its footprint.
+    // Drop both; validation rejects using it as a dimension.
+    const dropCodes =
+      type === "number" &&
+      cardinality > 20_000 &&
+      cardinality > n * 0.5 &&
+      (this.nullCount === 0 || values instanceof Float64Array);
+    if (dropCodes) {
+      return {
+        name: this.name,
+        type,
+        dictionary: [],
+        codes: new Uint8Array(0),
+        nullCode: 0xff,
+        values,
+        distinctCount: cardinality,
+      };
     }
 
     return { name: this.name, type, dictionary: this.dictionary, codes, nullCode, values };
   }
+}
+
+export interface TableBuilderOptions {
+  /**
+   * Declared field types, e.g. Oracle NUMBER(20,6):
+   * { PRICE: { type: "decimal", precision: 20, scale: 6 } }
+   */
+  fieldTypes?: Record<string, FieldTypeOption>;
 }
 
 export class TableBuilder {
@@ -153,9 +281,15 @@ export class TableBuilder {
   readonly fields: readonly string[];
   rowCount = 0;
 
-  constructor(fields: string[]) {
+  constructor(fields: string[], options: TableBuilderOptions = {}) {
     this.fields = fields;
-    this.builders = fields.map((f) => new ColumnBuilder(f));
+    this.builders = fields.map((f) => {
+      const declared = options.fieldTypes?.[f];
+      return new ColumnBuilder(
+        f,
+        declared?.type === "decimal" ? declared : undefined,
+      );
+    });
   }
 
   appendRow(values: readonly unknown[]): void {

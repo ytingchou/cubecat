@@ -64,7 +64,7 @@ export function validatePivotSpec(
     }
     if (table && m.field !== "*" && table.hasField(m.field)) {
       const col = table.column(m.field);
-      if (col.type !== "number" && ["sum", "avg", "median", "stddev", "variance"].includes(m.agg)) {
+      if (col.type !== "number" && col.type !== "decimal" && ["sum", "avg", "median", "stddev", "variance"].includes(m.agg)) {
         err("CC022", `values[${i}].agg`, `Aggregator "${m.agg}" needs a numeric field; "${m.field}" is ${col.type}.`, 'Use "count" or "countDistinct" for non-numeric fields.');
       }
       if (col.dictionary.length > 50_000 && placed.has(m.field)) {
@@ -79,6 +79,15 @@ export function validatePivotSpec(
   (spec.filters ?? []).forEach((f, i) => checkField(f.field, `filters[${i}].field`));
 
   if (table) {
+    for (const f of [...spec.rows, ...spec.columns]) {
+      if (table.hasField(f) && table.column(f).codes.length === 0) {
+        err(
+          "CC031", "rows",
+          `Field "${f}" is a high-cardinality measure-only column and cannot be a dimension.`,
+          "Use it in values, or bucket it into ranges first.",
+        );
+      }
+    }
     for (const f of [...spec.rows, ...spec.columns]) {
       if (table.hasField(f) && table.column(f).dictionary.length > 100_000) {
         warn("CC030", "rows", `Dimension "${f}" has ${table.column(f).dictionary.length} distinct members; consider filtering or grouping first.`);

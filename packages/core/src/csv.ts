@@ -1,4 +1,4 @@
-import { TableBuilder } from "./builder.js";
+import { TableBuilder, type TableBuilderOptions } from "./builder.js";
 import type { ColumnarTable } from "./table.js";
 
 export interface CsvOptions {
@@ -6,6 +6,8 @@ export interface CsvOptions {
   hasHeader?: boolean;
   /** Field names when hasHeader is false; defaults to col1..colN. */
   fields?: string[];
+  /** Declared types, e.g. Oracle NUMBER(20,6) decimal columns. */
+  fieldTypes?: TableBuilderOptions["fieldTypes"];
   onProgress?: (progress: { rows: number; bytes: number }) => void;
   progressEveryRows?: number;
 }
@@ -147,7 +149,7 @@ class CsvParser {
     }
     if (!this.builder) {
       const fields = this.options.fields ?? [];
-      this.builder = new TableBuilder(fields);
+      this.builder = new TableBuilder(fields, this.options.fieldTypes ? { fieldTypes: this.options.fieldTypes } : {});
     }
     this.options.onProgress?.({ rows: this.rows, bytes });
     return this.builder.build();
@@ -169,7 +171,7 @@ class CsvParser {
       const fields = this.hasHeader
         ? dedupe(row.map((h, i) => h.trim() || `col${i + 1}`))
         : (this.options.fields ?? row.map((_, i) => `col${i + 1}`));
-      this.builder = new TableBuilder(fields);
+      this.builder = new TableBuilder(fields, this.options.fieldTypes ? { fieldTypes: this.options.fieldTypes } : {});
       if (this.hasHeader) return;
     }
     // Skip fully blank lines inside the file.

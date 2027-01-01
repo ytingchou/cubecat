@@ -4,3 +4,5 @@ dist/
 .next/
 coverage/
 .DS_Store
+examples/nextjs/package-lock.json
+next-env.d.ts

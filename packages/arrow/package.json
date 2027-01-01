@@ -3,7 +3,8 @@
   "exports": {
     ".": {
       "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "files": [
@@ -20,11 +21,11 @@
   "main": "./dist/index.js",
   "name": "@cubecat/arrow",
   "peerDependencies": {
-    "@cubecat/core": "^0.2.0",
+    "@cubecat/core": "^0.3.0",
     "apache-arrow": ">=17"
   },
   "sideEffects": false,
   "type": "module",
   "types": "./dist/index.d.ts",
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

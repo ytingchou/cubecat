@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { cellAt, type PivotResult } from "@cubecat/core";
+import { headerLevelCount, headerSpans, rowHeaderLevels } from "./header.js";
 
 export interface PivotGridProps {
   result: PivotResult;
@@ -67,7 +68,8 @@ export function PivotGrid({
     [locale],
   );
 
-  const headerHeight = rowHeight * (result.columnKeys[0]?.length ? 2 : 1);
+  const headerLevels = headerLevelCount(result);
+  const headerHeight = rowHeight * headerLevels;
   const totalWidth = rowHeaderWidth + result.columnCount * columnWidth;
   const totalHeight = headerHeight + result.rowCount * rowHeight;
 
@@ -248,28 +250,39 @@ export function PivotGrid({
   const rows: React.ReactNode[] = [];
   for (let r = firstRow; r <= lastRow; r++) {
     const isTotal = result.hasColumnGrandTotal && r === result.rowCount - 1;
-    rows.push(
-      <div
-        key={`rh-${r}`}
-        className={`cc-row-header${isTotal ? " cc-total" : ""}`}
-        style={{
-          position: "absolute",
-          top: headerHeight + r * rowHeight,
-          left: scroll.left,
-          width: rowHeaderWidth,
-          height: rowHeight,
-          zIndex: 3,
-        }}
-        title={rowLabel(r)}
-      >
-        {rowLabel(r)}
-      </div>,
-    );
+    const levels = rowHeaderLevels(result, r);
+    const levelWidth = rowHeaderWidth / Math.max(1, levels.length);
+    levels.forEach((label, level) => {
+      const prev =
+        r > 0 ? rowHeaderLevels(result, r - 1).slice(0, level + 1).join(" ") : "";
+      const isSpanStart = prev !== levels.slice(0, level + 1).join(" ");
+      rows.push(
+        <div
+          key={`rh-${r}-${level}`}
+          className={`cc-row-header${isTotal ? " cc-total" : ""}`}
+          style={{
+            position: "absolute",
+            top: headerHeight + r * rowHeight,
+            left: scroll.left + level * levelWidth,
+            width: levelWidth,
+            height: rowHeight,
+            zIndex: 3,
+          }}
+          title={label}
+        >
+          {isSpanStart ? label : ""}
+        </div>,
+      );
+    });
     for (let c = firstCol; c <= lastCol; c++) {
       const value = cellAt(result, r, c);
       const isColTotal =
         result.hasRowGrandTotal &&
-        Math.floor(c / result.measureNames.length) === result.columnKeys.length;
+        (result.valuesPosition === "outer"
+          ? c % (result.columnCount / result.measureNames.length) ===
+            result.columnCount / result.measureNames.length - 1
+          : Math.floor(c / result.measureNames.length) ===
+            result.columnKeys.length);
       rows.push(
         <div
           key={`${r}-${c}`}
@@ -285,31 +298,36 @@ export function PivotGrid({
           onMouseDown={(e) => moveSelection(r, c, e.shiftKey)}
           onDoubleClick={() => onDrillThrough?.(r, c)}
         >
-          {Number.isNaN(value) ? "" : formatter.format(value)}
+          {result.exactText?.[r * result.columnCount + c] ?? (Number.isNaN(value) ? "" : formatter.format(value))}
         </div>,
       );
     }
   }
 
   const headers: React.ReactNode[] = [];
-  for (let c = firstCol; c <= lastCol; c++) {
-    headers.push(
-      <div
-        key={`ch-${c}`}
-        className="cc-col-header"
-        style={{
-          position: "absolute",
-          top: scroll.top,
-          left: rowHeaderWidth + c * columnWidth,
-          width: columnWidth,
-          height: headerHeight,
-          zIndex: 4,
-        }}
-        title={columnLabel(c)}
-      >
-        {columnLabel(c)}
-      </div>,
-    );
+  for (let level = 0; level < headerLevels; level++) {
+    for (const span of headerSpans(result, level)) {
+      if (span.startColumn + span.span - 1 < firstCol || span.startColumn > lastCol) {
+        continue;
+      }
+      headers.push(
+        <div
+          key={`ch-${level}-${span.startColumn}`}
+          className="cc-col-header"
+          style={{
+            position: "absolute",
+            top: scroll.top + level * rowHeight,
+            left: rowHeaderWidth + span.startColumn * columnWidth,
+            width: span.span * columnWidth,
+            height: rowHeight,
+            zIndex: 4,
+          }}
+          title={span.label}
+        >
+          {span.label}
+        </div>,
+      );
+    }
   }
 
   return (

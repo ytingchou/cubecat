@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.3.0 — 2027-01-01
+
+- Oracle NUMBER(p,s) exact decimals: decimal128 scaled storage with
+  adaptive Int64 width, BigInt exact sums, `exactText` result cells.
+  NUMBER(20) IDs beyond 2^53 and NUMBER(20,6) pricing/cost never pass
+  through Float64. Declared via `fieldTypes` in TableBuilder/CSV ingest.
+- Double headers: `valuesPosition: "outer"` (Measure → Month, e.g.
+  Price | Cost over 202501…202612) with merged multi-level header spans
+  and split row-dimension headers in both DOM and Canvas renderers.
+- Adaptive numeric storage: Int32 integer columns, measure-only
+  high-cardinality columns drop dictionary codes.
+- Big-data demo (`examples/nextjs/app/big-data`): simulated Oracle
+  extract, 100 columns × 100k rows (10M cells), ~54 MB columnar vs
+  ~214 MB row-object estimate, ~100 ms pivot, exact Price/Cost totals.
+
 ## 0.2.0 — 2027-01-01
 
 - Streaming ingest: resumable chunk CSV parser (`parseCsvStream`) feeding

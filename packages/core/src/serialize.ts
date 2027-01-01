@@ -16,7 +16,11 @@ export interface SerializedColumn {
   codeKind: "u8" | "u16" | "u32";
   codes: ArrayBuffer;
   nullCode: number;
+  valueKind: "f64" | "f32" | "i32" | "i64";
+  decimalScale?: number;
+  decimalPrecision?: number;
   values: ArrayBuffer;
+  distinctCount?: number;
 }
 
 export interface SerializedTable {
@@ -54,7 +58,21 @@ export function serializeTable(table: ColumnarTable): {
             : "u32",
       codes,
       nullCode: col.nullCode,
+      valueKind:
+        col.values instanceof BigInt64Array
+          ? "i64"
+          : col.values instanceof Int32Array
+            ? "i32"
+            : col.values instanceof Float32Array
+              ? "f32"
+              : "f64",
+      ...(col.decimalScale !== undefined
+        ? { decimalScale: col.decimalScale, decimalPrecision: col.decimalPrecision }
+        : {}),
       values,
+      ...(col.distinctCount !== undefined
+        ? { distinctCount: col.distinctCount }
+        : {}),
     });
   }
   return { data: { rowCount: table.rowCount, columns }, transferables };
@@ -75,7 +93,20 @@ export function deserializeTable(data: SerializedTable): ColumnarTable {
       dictionary: col.dictionary,
       codes,
       nullCode: col.nullCode,
-      values: new Float64Array(col.values),
+      values:
+        col.valueKind === "i64"
+          ? new BigInt64Array(col.values)
+          : col.valueKind === "i32"
+            ? new Int32Array(col.values)
+            : col.valueKind === "f32"
+              ? new Float32Array(col.values)
+              : new Float64Array(col.values),
+      ...(col.decimalScale !== undefined
+        ? { decimalScale: col.decimalScale, decimalPrecision: col.decimalPrecision }
+        : {}),
+      ...(col.distinctCount !== undefined
+        ? { distinctCount: col.distinctCount }
+        : {}),
     });
   }
   // ColumnarTable's constructor is private by design; rebuild via the

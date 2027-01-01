@@ -92,6 +92,16 @@ commercial grid). JSON Schema: [`schemas/pivot-spec.schema.json`](schemas/pivot-
 Invalid specs return stable diagnostic codes with machine-actionable hints,
 so an agent can self-repair in one round-trip.
 
+## Big-data demo
+
+`examples/nextjs` → `/big-data`: simulated Oracle extract, **100 columns ×
+100,000 rows** (text dimensions, `NUMBER(20)` IDs beyond 2^53, 40
+pricing/cost `NUMBER(20,6)` columns), double header Price | Cost over
+202501…202612. Measured: ~54 MB columnar (vs ~214 MB row-object
+estimate), ~100 ms pivot, exact decimal totals. Oracle decimals are
+stored as scaled decimal128 and summed with BigInt — Float64 never
+touches money.
+
 ## Packages
 
 - `@cubecat/core` — columnar table, pivot kernel, validation, worker. Zero deps, SSR-safe.

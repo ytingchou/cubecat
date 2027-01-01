@@ -8,7 +8,7 @@
  */
 
 export type Scalar = string | number | boolean | null;
-export type FieldType = "string" | "number" | "boolean" | "date";
+export type FieldType = "string" | "number" | "boolean" | "date" | "decimal";
 
 export type Aggregator =
   | "sum"
@@ -98,6 +98,13 @@ export interface PivotSpec {
   };
   /** Keep only the top N row groups by the first measure (Excel Top 10). */
   topN?: number;
+  /**
+   * Where measures sit in the column header hierarchy.
+   * "inner" (default, Excel): Month → Measure.
+   * "outer" (DevExpress-style double header): Measure → Month, e.g.
+   * first header row Price | Cost, second row 202501…202612 under each.
+   */
+  valuesPosition?: "inner" | "outer";
 }
 
 export interface Diagnostic {
@@ -125,10 +132,17 @@ export interface PivotResult {
    * (Excel shows blank), which is distinct from a genuine 0.
    */
   cells: Float64Array;
+  /**
+   * Exact decimal text per cell for NUMBER(p,s) sum measures
+   * (null where not applicable). Float64 cells are display
+   * approximations; this is the auditable value.
+   */
+  exactText?: Array<string | null>;
   rowCount: number;
   columnCount: number;
   hasRowGrandTotal: boolean;
   hasColumnGrandTotal: boolean;
+  valuesPosition: "inner" | "outer";
   stats: {
     inputRows: number;
     filteredRows: number;

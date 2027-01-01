@@ -56,6 +56,7 @@ export default function Page() {
   return (
     <main style={{ padding: 24, fontFamily: "system-ui" }}>
       <h1>CubeCat — 200k rows, drag the fields</h1>
+      <p><a href="/big-data">→ Big-data demo: Oracle 100 columns × 100k rows, Price/Cost double header</a></p>
       <p>
         Retained columnar memory: {(table.memoryBytes() / 1024 / 1024).toFixed(1)} MB ·
         last pivot: {result.stats.computeMs.toFixed(1)} ms

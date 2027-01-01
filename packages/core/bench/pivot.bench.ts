@@ -86,3 +86,34 @@ for (const n of [100_000, 1_000_000]) {
     `csv-stream rows=1,000,000  parse+encode=${ms.toFixed(1)}ms  columnar=${(table.memoryBytes() / 1024 / 1024).toFixed(2)}MB`,
   );
 }
+
+// Oracle big-data demo: 100 columns × 100k rows, NUMBER(20,6) Price/Cost,
+// double header (Price | Cost → 202501…202612).
+{
+  const { generateOracleTable } = await import(
+    "../../../examples/nextjs/app/big-data/oracleData.js"
+  );
+  const { table, generateMs, estimatedRowObjectBytes } =
+    await generateOracleTable(100_000);
+  const result = pivot(table, {
+    version: 1,
+    rows: ["REGION", "PRODUCT_LINE"],
+    columns: ["TXN_MONTH"],
+    values: [
+      { field: "PRICE", agg: "sum", alias: "Price" },
+      { field: "COST", agg: "sum", alias: "Cost" },
+    ],
+    valuesPosition: "outer",
+  });
+  console.log(
+    [
+      "oracle-demo rows=100,000 cols=100",
+      `generate+encode=${generateMs.toFixed(1)}ms`,
+      `pivot=${result.stats.computeMs.toFixed(1)}ms`,
+      `result=${result.rowCount}×${result.columnCount}`,
+      `columnar=${(table.memoryBytes() / 1024 / 1024).toFixed(1)}MB`,
+      `rowObjectsEst=${(estimatedRowObjectBytes / 1024 / 1024).toFixed(0)}MB`,
+      `exactPriceTotal=${result.exactText?.[result.columnCount - 26] ?? "n/a"}`,
+    ].join("  "),
+  );
+}

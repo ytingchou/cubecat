@@ -33,8 +33,17 @@ export interface Column {
   /** Per-row dictionary code; `nullCode` means null. */
   codes: CodeArray;
   nullCode: number;
-  /** Per-row numeric value; empty array for non-numeric columns. */
-  values: Float64Array;
+  /**
+   * Per-row numeric value; empty for non-numeric columns. Width adapts:
+   * Int32 for integer columns, Float32/Float64 otherwise — a 100-column
+   * Oracle extract is mostly integers and codes, not doubles.
+   */
+  values: Float64Array | Float32Array | Int32Array | BigInt64Array;
+  /** Distinct count when dictionary was dropped (measure-only column). */
+  distinctCount?: number;
+  /** Oracle NUMBER(p,s): scale of BigInt64 scaled values. */
+  decimalScale?: number;
+  decimalPrecision?: number;
 }
 
 export class ColumnarTable {
@@ -118,7 +127,7 @@ export class ColumnarTable {
   describe(): Array<{ name: string; type: FieldType; cardinality: number }> {
     return this.fieldNames.map((name) => {
       const col = this.columns.get(name)!;
-      return { name, type: col.type, cardinality: col.dictionary.length };
+      return { name, type: col.type, cardinality: col.distinctCount ?? col.dictionary.length };
     });
   }
 }

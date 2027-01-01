@@ -1,11 +1,14 @@
 {
   "name": "cubecat-example-nextjs",
   "private": true,
-  "scripts": { "dev": "next dev", "build": "next build" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build"
+  },
   "dependencies": {
-    "@cubecat/core": "*",
-    "@cubecat/next": "*",
-    "@cubecat/react": "*",
+    "@cubecat/core": "file:../../packages/core",
+    "@cubecat/next": "file:../../packages/next",
+    "@cubecat/react": "file:../../packages/react",
     "next": "^15.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

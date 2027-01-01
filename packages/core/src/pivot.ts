@@ -1,3 +1,4 @@
+import { decimalToNumber, formatDecimal } from "./decimal.js";
 import { compareScalars, memberAt, type Column, type ColumnarTable } from "./table.js";
 import type {
   FilterSpec,
@@ -51,6 +52,11 @@ export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
   const distinct = new Map<number, Set<number>>();
   const medianBuckets = new Map<number, number[]>();
   const firstVal = new Float64Array(stateSize).fill(Number.NaN);
+  // Exact BigInt sums for Oracle NUMBER(p,s) measures.
+  const exactSum: Array<bigint | null> = new Array(stateSize).fill(null);
+  const isDecimalMeasure = spec.values.map((m) =>
+    m.field === "*" ? false : table.column(m.field).type === "decimal",
+  );
   const lastVal = new Float64Array(stateSize).fill(Number.NaN);
   const wantsDistinct = spec.values.some((m) => m.agg === "countDistinct");
   const wantsMedian = spec.values.some((m) => m.agg === "median");
@@ -65,7 +71,12 @@ export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
     c: number,
     value: number,
     code: number,
+    exact?: bigint,
   ): void => {
+    if (exact !== undefined) {
+      const idx0 = (m * (R + 1) + r) * stride + c;
+      exactSum[idx0] = (exactSum[idx0] ?? 0n) + exact;
+    }
     const idx = (m * (R + 1) + r) * stride + c;
     if (count[idx] === 0) firstVal[idx] = value;
     lastVal[idx] = value;
@@ -91,9 +102,9 @@ export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
   // Fast path: sum/count/avg only — fully inlined, no per-cell function
   // calls, no min/max/distinct bookkeeping. This is the 95% case
   // (DevExpress/Excel default measures) and the 300 MB workhorse.
-  const fastPath = spec.values.every((m) =>
-    ["sum", "count", "avg"].includes(m.agg),
-  );
+  const fastPath =
+    spec.values.every((m) => ["sum", "count", "avg"].includes(m.agg)) &&
+    !isDecimalMeasure.some(Boolean);
   if (fastPath) {
     const plane = (R + 1) * stride;
     for (let i = 0; i < table.rowCount; i++) {
@@ -107,7 +118,7 @@ export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
       for (let m = 0; m < M; m++) {
         const col = measureCols[m]!;
         const raw =
-          col === null ? 1 : col.values.length > 0 ? col.values[i]! : 0;
+          col === null ? 1 : col.values.length > 0 ? Number(col.values[i]!) : 0;
         const value = Number.isNaN(raw) ? 0 : raw;
         const base = m * plane;
         const a = base + cellIdx;
@@ -133,23 +144,39 @@ export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
       const c = colGroups.ids[i]!;
       for (let m = 0; m < M; m++) {
         const col = measureCols[m]!;
+        const isDecimal = isDecimalMeasure[m]!;
+        const scaledRaw =
+          isDecimal && col !== null
+            ? col.values.length === table.rowCount
+              ? (col.values as BigInt64Array)[i]!
+              : (((col.values as BigInt64Array)[i * 2]! << 64n) |
+                  BigInt.asUintN(64, (col.values as BigInt64Array)[i * 2 + 1]!))
+            : undefined;
+        const scaled =
+          scaledRaw === -(1n << 127n) ? undefined : scaledRaw;
         const value =
           col === null
             ? 1
-            : col.values.length > 0
-              ? col.values[i]!
-              : Number.NaN;
+            : isDecimal
+              ? scaled === undefined
+                ? Number.NaN
+                : decimalToNumber(scaled, col.decimalScale ?? 0)
+              : col.values.length > 0
+                ? Number(col.values[i]!)
+                : Number.NaN;
         const code =
-          col === null
+          col === null || col.codes.length === 0
             ? 0
             : col.codes[i] === col.nullCode
               ? -1
               : col.codes[i]!;
-        accumulate(m, r, c, value, code);
+        const exact =
+          isDecimal && spec.values[m]!.agg === "sum" ? scaled : undefined;
+        accumulate(m, r, c, value, code, exact);
         if (needTotals) {
-          accumulate(m, r, C, value, code);
-          accumulate(m, R, c, value, code);
-          accumulate(m, R, C, value, code);
+          accumulate(m, r, C, value, code, exact);
+          accumulate(m, R, c, value, code, exact);
+          accumulate(m, R, C, value, code, exact);
         }
       }
     }
@@ -240,12 +267,30 @@ export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
     colOrder.reverse();
   }
 
+  const valuesPosition = spec.valuesPosition ?? "inner";
   const outRows = rowOrder.length + (showColTotal ? 1 : 0);
-  const outColGroups = colOrder.length + (showRowTotal ? 1 : 0);
-  const outCols = outColGroups * M;
+  const outCols =
+    valuesPosition === "outer"
+      ? M * (colOrder.length + (showRowTotal ? 1 : 0))
+      : (colOrder.length + (showRowTotal ? 1 : 0)) * M;
   const cells = new Float64Array(outRows * outCols);
 
   const copyRow = (srcRow: number, dstRow: number): void => {
+    if (valuesPosition === "outer") {
+      // Measure-major layout: [Price × (months…+total)] [Cost × (…)]
+      const block = colOrder.length + (showRowTotal ? 1 : 0);
+      for (let m = 0; m < M; m++) {
+        colOrder.forEach((srcCol, dstCol) => {
+          cells[dstRow * outCols + m * block + dstCol] =
+            full[srcRow * fullCols + srcCol * M + m]!;
+        });
+        if (showRowTotal) {
+          cells[dstRow * outCols + m * block + colOrder.length] =
+            full[srcRow * fullCols + C * M + m]!;
+        }
+      }
+      return;
+    }
     colOrder.forEach((srcCol, dstCol) => {
       for (let m = 0; m < M; m++) {
         cells[dstRow * outCols + dstCol * M + m] =
@@ -262,18 +307,68 @@ export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
   rowOrder.forEach((srcRow, dstRow) => copyRow(srcRow, dstRow));
   if (showColTotal) copyRow(R, outRows - 1);
 
+  // Exact decimal text for NUMBER(p,s) sum measures (showAs=value only).
+  let exactText: Array<string | null> | undefined;
+  if (isDecimalMeasure.some(Boolean)) {
+    exactText = new Array<string | null>(outRows * outCols).fill(null);
+    const exactAt = (m: number, r: number, c: number): string | null => {
+      if (!isDecimalMeasure[m] || spec.values[m]!.agg !== "sum") return null;
+      if ((spec.values[m]!.showAs ?? "value") !== "value") return null;
+      const idx = (m * (R + 1) + r) * stride + c;
+      const total = exactSum[idx];
+      if (total === null || total === undefined) return null;
+      return formatDecimal(total, measureCols[m]!.decimalScale ?? 0);
+    };
+    const fillRow = (srcRow: number, dstRow: number): void => {
+      if (valuesPosition === "outer") {
+        const block = colOrder.length + (showRowTotal ? 1 : 0);
+        for (let m = 0; m < M; m++) {
+          colOrder.forEach((srcCol, dstCol) => {
+            exactText![dstRow * outCols + m * block + dstCol] = exactAt(m, srcRow, srcCol);
+          });
+          if (showRowTotal) {
+            exactText![dstRow * outCols + m * block + colOrder.length] = exactAt(m, srcRow, C);
+          }
+        }
+      } else {
+        colOrder.forEach((srcCol, dstCol) => {
+          for (let m = 0; m < M; m++) {
+            exactText![dstRow * outCols + dstCol * M + m] = exactAt(m, srcRow, srcCol);
+          }
+        });
+        if (showRowTotal) {
+          for (let m = 0; m < M; m++) {
+            exactText![dstRow * outCols + colOrder.length * M + m] = exactAt(m, srcRow, C);
+          }
+        }
+      }
+    };
+    rowOrder.forEach((srcRow, dstRow) => fillRow(srcRow, dstRow));
+    if (showColTotal) fillRow(R, outRows - 1);
+  }
+
   return {
     spec,
     rowKeys: rowOrder.map((r) => rowGroups.keys[r]!),
-    columnKeys: colOrder.map((c) => colGroups.keys[c]!),
+    columnKeys:
+      valuesPosition === "outer"
+        ? spec.values.flatMap((measure) =>
+            colOrder.map((c) => [
+              measure.alias ?? `${measure.agg} of ${measure.field}`,
+              ...colGroups.keys[c]!,
+            ]),
+          )
+        : colOrder.map((c) => colGroups.keys[c]!),
     measureNames: spec.values.map(
       (m) => m.alias ?? `${m.agg} of ${m.field}`,
     ),
     cells,
+    ...(exactText ? { exactText } : {}),
     rowCount: outRows,
     columnCount: outCols,
     hasRowGrandTotal: showRowTotal,
     hasColumnGrandTotal: showColTotal,
+    valuesPosition,
     stats: {
       inputRows: table.rowCount,
       filteredRows,
