@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Streaming JSON ingest (`tableFromJsonStream`/`tableFromJsonResponse`):
+  bulk API extracts (100 MB+ JSON, gzip, no pagination) parse row-by-row
+  into columnar storage without `response.json()` heap spikes; decimal
+  fields keep exact text. ADR-0003 documents the backend reality
+  (4-minute Oracle SQL, async job + result cache negotiation).
+- Builder drops numeric dictionaries mid-stream when cardinality
+  explodes (measure-only columns), cutting ingest cost on wide extracts.
+
 - Demo gallery (`examples/nextjs/app/demos`): complex Excel sheet with a
   live formula engine (SUM/IF/VLOOKUP/INDEX+MATCH/SUMIFS/COUNTIFS,
   formula bar, conditional formatting, data-validation dropdowns), DCF

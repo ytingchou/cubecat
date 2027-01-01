@@ -27,3 +27,4 @@ export { parseCsvStream, parseCsvText, type CsvOptions } from "./csv.js";
 export { isOpfsAvailable, saveToOpfs, openFromOpfs, listOpfsFiles, deleteFromOpfs } from "./opfs.js";
 export { parseDecimal, formatDecimal, decimalToNumber, type DecimalType, type FieldTypeOption } from "./decimal.js";
 export type { TableBuilderOptions } from "./builder.js";
+export { tableFromJsonStream, tableFromJsonResponse, type JsonStreamOptions } from "./json.js";

@@ -33,6 +33,7 @@ class ColumnBuilder {
   private minValue = Number.POSITIVE_INFINITY;
   private maxValue = Number.NEGATIVE_INFINITY;
   private nullCount = 0;
+  private dictionaryDropped = false;
   private sawValue = false;
   private sawBoolean = false;
   count = 0;
@@ -68,6 +69,25 @@ class ColumnBuilder {
       if (!Number.isInteger(scalar)) this.allInteger = false;
       if (scalar < this.minValue) this.minValue = scalar;
       if (scalar > this.maxValue) this.maxValue = scalar;
+    }
+    // Measure-only switch: a numeric column whose distinct count
+    // explodes (prices, amounts) stops maintaining a dictionary —
+    // grouping by it is meaningless and the map dominates ingest cost.
+    if (
+      !this.dictionaryDropped &&
+      this.allNumeric &&
+      this.dictionary.length > 20_000 &&
+      this.dictionary.length > this.count * 0.5
+    ) {
+      this.dictionaryDropped = true;
+      this.codeOfNumber.clear();
+      this.dictionary.length = 0;
+    }
+    if (this.dictionaryDropped && typeof scalar === "number") {
+      this.pushCode(0);
+      this.pushValue(scalar);
+      this.count++;
+      return;
     }
     // Separate maps per type: no per-cell key string allocation.
     let code: number | undefined;
@@ -249,9 +269,10 @@ class ColumnBuilder {
     // Drop both; validation rejects using it as a dimension.
     const dropCodes =
       type === "number" &&
-      cardinality > 20_000 &&
-      cardinality > n * 0.5 &&
-      (this.nullCount === 0 || values instanceof Float64Array);
+      (this.dictionaryDropped ||
+        (cardinality > 20_000 &&
+          cardinality > n * 0.5 &&
+          (this.nullCount === 0 || values instanceof Float64Array)));
     if (dropCodes) {
       return {
         name: this.name,
