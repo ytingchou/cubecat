@@ -82,6 +82,32 @@ class CsvParser {
   }
 
   feed(text: string, bytesSoFar: number): void {
+    // Fast path: whole unquoted lines (the overwhelmingly common CSV)
+    // split in one native call instead of the char state machine.
+    // Only when parser state is clean at a line boundary.
+    if (
+      !this.inQuotes &&
+      !this.quotePending &&
+      !this.fieldStarted &&
+      this.row.length === 0 &&
+      this.fieldParts.length === 0
+    ) {
+      let start = 0;
+      for (;;) {
+        const nl = text.indexOf("\n", start);
+        if (nl === -1) break;
+        let line = text.slice(start, nl);
+        if (line.endsWith("\r")) line = line.slice(0, -1);
+        if (line.includes('"')) break;
+        this.row = line.split(this.delimiter);
+        this.endRow(bytesSoFar);
+        start = nl + 1;
+      }
+      if (start > 0) {
+        text = text.slice(start);
+        if (text.length === 0) return;
+      }
+    }
     let i = 0;
     const n = text.length;
     while (i < n) {

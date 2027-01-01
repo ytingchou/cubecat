@@ -14,6 +14,7 @@ import {
   headerSpans,
   rowHeaderLevels,
 } from "./header.js";
+import { computeColumnRanges, kpiIcon } from "./conditional.js";
 
 export interface CanvasPivotGridProps
   extends Omit<PivotGridProps, "conditionalFormat"> {
@@ -93,49 +94,10 @@ export function CanvasPivotGrid({
     () => numberFormat ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
     [locale, numberFormat],
   );
-  const columnRanges = useMemo(() => {
-    if (!conditionalFormat) return null;
-    const ranges: Array<{
-      min: number;
-      max: number;
-      /** Tertile thresholds for iconSet (33rd / 66th percentile). */
-      low: number;
-      high: number;
-      count: number;
-    }> = [];
-    for (let c = 0; c < result.columnCount; c++) {
-      let min = Number.POSITIVE_INFINITY;
-      let max = Number.NEGATIVE_INFINITY;
-      // Sorting is only paid for iconSet percentiles; dataBar and
-      // colorScale need just min/max.
-      const values: number[] | null =
-        conditionalFormat === "iconSet" ? [] : null;
-      for (let r = 0; r < result.rowCount; r++) {
-        if (result.rowKinds[r] !== "data") continue;
-        const v = result.cells[r * result.columnCount + c]!;
-        if (!Number.isNaN(v)) {
-          min = Math.min(min, v);
-          max = Math.max(max, v);
-          values?.push(v);
-        }
-      }
-      let low = Number.NaN;
-      let high = Number.NaN;
-      if (values && values.length > 0) {
-        values.sort((a, b) => a - b);
-        const percentile = (p: number): number => {
-          const idx = p * (values.length - 1);
-          const lo = Math.floor(idx);
-          const hi = Math.ceil(idx);
-          return values[lo]! + (values[hi]! - values[lo]!) * (idx - lo);
-        };
-        low = percentile(1 / 3);
-        high = percentile(2 / 3);
-      }
-      ranges.push({ min, max, low, high, count: values?.length ?? 0 });
-    }
-    return ranges;
-  }, [result, conditionalFormat]);
+  const columnRanges = useMemo(
+    () => computeColumnRanges(result, conditionalFormat),
+    [result, conditionalFormat],
+  );
 
   const headerLevels = headerLevelCount(result);
   const headerHeight = rowHeight * headerLevels;

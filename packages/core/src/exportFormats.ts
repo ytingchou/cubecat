@@ -3,7 +3,7 @@ import {
   headerLevelCount,
   headerSpans,
   rowHeaderLevels,
-} from "./headerExport.js";
+} from "./header.js";
 import type { PivotResult, PivotSpec } from "./types.js";
 
 /**

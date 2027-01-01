@@ -1,7 +1,7 @@
 import {
   columnHeaderLevelsExport,
   headerSpans,
-} from "./headerExport.js";
+} from "./header.js";
 import type { MeasureSpec, PivotResult } from "./types.js";
 
 /**

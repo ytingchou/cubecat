@@ -1,5 +1,5 @@
 import type { PivotResult } from "./types.js";
-import { columnHeaderLevelsExport } from "./headerExport.js";
+import { columnHeaderLevelsExport } from "./header.js";
 
 /** Export a pivot result as CSV (Excel-openable, exact decimals kept). */
 export function exportCsv(result: PivotResult): string {

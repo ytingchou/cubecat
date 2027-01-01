@@ -161,10 +161,15 @@ function encodeColumn(
   // Scratch is freed after ingest — retained memory is what matters.
   const scratch = new Int32Array(n);
   const dictionary: Scalar[] = [];
-  const codeOf = new Map<string, number>();
+  // Separate maps per type: no per-cell key string allocation.
+  const codeOfString = new Map<string, number>();
+  const codeOfNumber = new Map<number, number>();
   let type: FieldType = "string";
   let typeLocked = false;
   let numericValues: Float64Array | null = null;
+  let allInteger = true;
+  let minValue = Number.POSITIVE_INFINITY;
+  let maxValue = Number.NEGATIVE_INFINITY;
 
   for (let i = 0; i < n; i++) {
     const raw = get(i);
@@ -188,12 +193,25 @@ function encodeColumn(
         numericValues = new Float64Array(n).fill(Number.NaN);
       }
     }
-    const key = `${typeof scalar}:${String(scalar)}`;
-    let code = codeOf.get(key);
-    if (code === undefined) {
-      code = dictionary.length;
-      dictionary.push(scalar);
-      codeOf.set(key, code);
+    let code: number | undefined;
+    if (typeof scalar === "number") {
+      code = codeOfNumber.get(scalar);
+      if (code === undefined) {
+        code = dictionary.length;
+        dictionary.push(scalar);
+        codeOfNumber.set(scalar, code);
+      }
+      if (!Number.isInteger(scalar)) allInteger = false;
+      if (scalar < minValue) minValue = scalar;
+      if (scalar > maxValue) maxValue = scalar;
+    } else {
+      const key = String(scalar);
+      code = codeOfString.get(key);
+      if (code === undefined) {
+        code = dictionary.length;
+        dictionary.push(scalar);
+        codeOfString.set(key, code);
+      }
     }
     scratch[i] = code;
     if (numericValues && typeof scalar === "number") {
@@ -219,14 +237,22 @@ function encodeColumn(
     codes[i] = code < 0 ? nullCode : code;
   }
 
-  return {
-    name,
-    type,
-    dictionary,
-    codes,
-    nullCode,
-    values: numericValues ?? new Float64Array(0),
-  };
+  // Adaptive value width, matching TableBuilder: integer columns
+  // retain Int32 (4 B/row), not Float64 (8 B/row). NaN nulls become 0
+  // in Int32 storage, same convention as the builder.
+  let values: Column["values"] = numericValues ?? new Float64Array(0);
+  if (
+    numericValues &&
+    allInteger &&
+    minValue >= -2_147_483_648 &&
+    maxValue <= 2_147_483_647
+  ) {
+    values = Int32Array.from(numericValues, (v) =>
+      Number.isNaN(v) ? 0 : v,
+    );
+  }
+
+  return { name, type, dictionary, codes, nullCode, values };
 }
 
 function toScalar(raw: unknown): Scalar {

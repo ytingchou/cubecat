@@ -1,4 +1,6 @@
 import { pivot } from "./pivot.js";
+import { applyShowAs } from "./showAs.js";
+import { evalExpression } from "./expr.js";
 import type {
   MeasureSpec,
   PivotResult,
@@ -162,7 +164,7 @@ function postProcess(base: PivotResult, spec: PivotSpec): PivotResult {
     measures: M,
   };
 
-  applyShowAs(plane, spec.values);
+  applyShowAs(plane.cells, dataRows + 1, groups + 1, M, spec.values, plane.rowKeys, plane.columnKeys);
   // Exact decimal text is only valid for showAs=value measures.
   if (plane.exactText) {
     spec.values.forEach((measure, m) => {
@@ -182,77 +184,6 @@ function postProcess(base: PivotResult, spec: PivotSpec): PivotResult {
 
 function index(plane: Plane, r: number, g: number, m: number): number {
   return r * (plane.groups + 1) * plane.measures + g * plane.measures + m;
-}
-
-function applyShowAs(plane: Plane, specs: MeasureSpec[]): void {
-  const R = plane.dataRows;
-  const C = plane.groups;
-  specs.forEach((measure, m) => {
-    const showAs = measure.showAs ?? "value";
-    if (showAs === "value") return;
-    const snapshot = new Float64Array((R + 1) * (C + 1));
-    for (let r = 0; r <= R; r++) {
-      for (let c = 0; c <= C; c++) {
-        snapshot[r * (C + 1) + c] = plane.cells[index(plane, r, c, m)]!;
-      }
-    }
-    const p = (r: number, c: number) => snapshot[r * (C + 1) + c]!;
-    for (let r = 0; r < R; r++) {
-      for (let c = 0; c < C; c++) {
-        const v = p(r, c);
-        let next = v;
-        switch (showAs) {
-          case "percentOfGrandTotal":
-            next = v / p(R, C);
-            break;
-          case "percentOfRowTotal":
-            next = v / p(r, C);
-            break;
-          case "percentOfColumnTotal":
-            next = v / p(R, c);
-            break;
-          case "runningTotalDown": {
-            let acc = 0;
-            for (let rr = 0; rr <= r; rr++) acc += nanToZero(p(rr, c));
-            next = acc;
-            break;
-          }
-          case "runningTotalAcross": {
-            let acc = 0;
-            for (let cc = 0; cc <= c; cc++) acc += nanToZero(p(r, cc));
-            next = acc;
-            break;
-          }
-          case "differenceFromPreviousRow":
-            next = r === 0 ? Number.NaN : v - p(r - 1, c);
-            break;
-          case "percentDifferenceFromPreviousRow":
-            next =
-              r === 0 ? Number.NaN : (v - p(r - 1, c)) / Math.abs(p(r - 1, c));
-            break;
-          case "rankInColumn": {
-            let rank = 1;
-            for (let rr = 0; rr < R; rr++) if (p(rr, c) > v) rank++;
-            next = Number.isNaN(v) ? Number.NaN : rank;
-            break;
-          }
-          case "rankInRow": {
-            let rank = 1;
-            for (let cc = 0; cc < C; cc++) if (p(r, cc) > v) rank++;
-            next = Number.isNaN(v) ? Number.NaN : rank;
-            break;
-          }
-          default:
-            break;
-        }
-        plane.cells[index(plane, r, c, m)] = next;
-      }
-    }
-  });
-}
-
-function nanToZero(v: number): number {
-  return Number.isNaN(v) ? 0 : v;
 }
 
 function orderRows(plane: Plane, spec: PivotSpec): number[] {
@@ -471,70 +402,3 @@ function mergeSubtotals(
 }
 
 /** Same expression language as calculated fields in pivot(). */
-function evalExpression(
-  expression: string,
-  values: Map<string, number>,
-): number {
-  const names = [...values.keys()].sort((a, b) => b.length - a.length);
-  let pos = 0;
-  const skip = () => {
-    while (expression[pos] === " ") pos++;
-  };
-  const parseExpr = (): number => {
-    let left = parseTerm();
-    for (;;) {
-      skip();
-      if (expression[pos] === "+") {
-        pos++;
-        left += parseTerm();
-      } else if (expression[pos] === "-") {
-        pos++;
-        left -= parseTerm();
-      } else return left;
-    }
-  };
-  const parseTerm = (): number => {
-    let left = parseFactor();
-    for (;;) {
-      skip();
-      if (expression[pos] === "*") {
-        pos++;
-        left *= parseFactor();
-      } else if (expression[pos] === "/") {
-        pos++;
-        const divisor = parseFactor();
-        left = divisor === 0 ? Number.NaN : left / divisor;
-      } else return left;
-    }
-  };
-  const parseFactor = (): number => {
-    skip();
-    if (expression[pos] === "-") {
-      pos++;
-      return -parseFactor();
-    }
-    if (expression[pos] === "(") {
-      pos++;
-      const value = parseExpr();
-      skip();
-      if (expression[pos] === ")") pos++;
-      return value;
-    }
-    for (const name of names) {
-      if (expression.startsWith(name, pos)) {
-        pos += name.length;
-        return values.get(name)!;
-      }
-    }
-    const num = expression.slice(pos).match(/^\d+\.?\d*/);
-    if (num) {
-      pos += num[0].length;
-      return Number(num[0]);
-    }
-    throw new Error(
-      `Unknown name in calculated field expression "${expression}" at ${pos}. ` +
-        `Available measures: ${names.join(", ")}`,
-    );
-  };
-  return parseExpr();
-}

@@ -39,3 +39,4 @@ export { PivotEngine } from "./engine.js";
 export { exportXlsx } from "./xlsx.js";
 export { drillThrough } from "./drill.js";
 export { exportHtml, exportText, exportXml } from "./exportFormats.js";
+export { columnHeaderLevels, headerLevelCount, headerSpans, rowHeaderLevels, type HeaderSpan } from "./header.js";

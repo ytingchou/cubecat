@@ -8,6 +8,8 @@ import {
 } from "react";
 import { cellAt, type PivotResult, type PivotSpec } from "@cubecat/core";
 import { headerLevelCount, headerSpans, rowHeaderLevels } from "./header.js";
+import { computeColumnRanges, kpiIcon } from "./conditional.js";
+import { CornerControls } from "./CornerControls.js";
 
 export interface PivotGridProps {
   result: PivotResult;
@@ -84,7 +86,6 @@ export function PivotGrid({
   const containerRef = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0, width: 960 });
   const [editing, setEditing] = useState<{ row: number; column: number; draft: string; error?: string | undefined } | null>(null);
-  const [filterField, setFilterField] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>({
     row: 0,
     column: 0,
@@ -276,26 +277,10 @@ export function PivotGrid({
     height: rowHeight,
   });
 
-  const columnRanges = useMemo(() => {
-    if (!conditionalFormat) return null;
-    const ranges: Array<{ min: number; max: number; sorted: number[] }> = [];
-    for (let c = 0; c < result.columnCount; c++) {
-      let min = Number.POSITIVE_INFINITY;
-      let max = Number.NEGATIVE_INFINITY;
-      const values: number[] = [];
-      for (let r = 0; r < result.rowCount; r++) {
-        if (result.rowKinds[r] !== "data") continue;
-        const v = cellAt(result, r, c);
-        if (Number.isNaN(v)) continue;
-        if (v < min) min = v;
-        if (v > max) max = v;
-        values.push(v);
-      }
-      values.sort((a, b) => a - b);
-      ranges.push({ min, max, sorted: values });
-    }
-    return ranges;
-  }, [result, conditionalFormat]);
+  const columnRanges = useMemo(
+    () => computeColumnRanges(result, conditionalFormat),
+    [result, conditionalFormat],
+  );
 
   const rows: React.ReactNode[] = [];
   for (let r = firstRow; r <= lastRow; r++) {
@@ -354,7 +339,7 @@ export function PivotGrid({
           onDoubleClick={() => onDrillThrough?.(r, c)}
         >
           {columnRanges && conditionalFormat === "iconSet" && !isTotal && !Number.isNaN(value)
-            ? `${kpiIcon(value, columnRanges[c]!.sorted)} `
+            ? `${kpiIcon(value, columnRanges[c]!)} `
             : ""}
           {result.exactText?.[r * result.columnCount + c] ?? (Number.isNaN(value) ? "" : formatter.format(value))}
         </div>,
@@ -425,145 +410,14 @@ export function PivotGrid({
       onKeyDown={onKeyDown}
     >
       <div style={{ width: totalWidth, height: totalHeight, position: "relative" }}>
-        <div
-          className="cc-corner"
-          style={{
-            position: "absolute",
-            top: scroll.top,
-            left: scroll.left,
-            width: rowHeaderWidth,
-            height: headerHeight,
-            zIndex: 5,
-          }}
-        >
-          {onSpecChange && result.spec.rows.length > 0 ? (
-            <span style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-              {result.spec.rows.map((field) => (
-                <span key={field} style={{ display: "inline-flex", gap: 2 }}>
-                  <button
-                    type="button"
-                    title={`Sort by ${field}`}
-                    onClick={() => {
-                      const current = result.spec.rowSort;
-                      const direction =
-                        current?.by === "key" && current.direction === "asc"
-                          ? "desc"
-                          : "asc";
-                      onSpecChange({
-                        ...result.spec,
-                        rowSort: { by: "key", direction },
-                      });
-                    }}
-                  >
-                    {field}
-                    {result.spec.rowSort?.by === "key"
-                      ? result.spec.rowSort.direction === "asc"
-                        ? " ▲"
-                        : " ▼"
-                      : ""}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Filter ${field}`}
-                    title={`Filter ${field}`}
-                    onClick={() =>
-                      setFilterField(filterField === field ? null : field)
-                    }
-                  >
-                    ⏷
-                  </button>
-                </span>
-              ))}
-            </span>
-          ) : (
-            result.spec.rows.join(" / ") || "Σ Values"
-          )}
-        </div>
-        {onSpecChange && filterField && (
-          <div
-            style={{
-              position: "absolute",
-              top: scroll.top + headerHeight,
-              left: scroll.left,
-              zIndex: 8,
-              background: "var(--cc-bg, #fff)",
-              border: "1px solid #d9dee7",
-              borderRadius: 6,
-              padding: 8,
-              maxHeight: 240,
-              overflow: "auto",
-              minWidth: 180,
-              boxShadow: "0 4px 16px rgba(0,0,0,0.15)",
-            }}
-          >
-            {(() => {
-              const level = result.spec.rows.indexOf(filterField);
-              const members = [
-                ...new Set(
-                  result.rowKeys
-                    .map((k) => k[level])
-                    .filter((v) => v !== null && v !== undefined)
-                    .map(String),
-                ),
-              ];
-              const active = (result.spec.filters ?? []).find(
-                (f) => f.field === filterField && f.op === "in",
-              );
-              const selected = new Set(
-                active && Array.isArray(active.value)
-                  ? active.value.map(String)
-                  : members,
-              );
-              const apply = (next: Set<string>) => {
-                const rest = (result.spec.filters ?? []).filter(
-                  (f) => !(f.field === filterField && f.op === "in"),
-                );
-                onSpecChange({
-                  ...result.spec,
-                  filters:
-                    next.size === members.length
-                      ? rest
-                      : [
-                          ...rest,
-                          { field: filterField, op: "in", value: [...next] },
-                        ],
-                });
-              };
-              return (
-                <>
-                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                    {filterField}
-                  </div>
-                  {members.map((member) => (
-                    <label
-                      key={member}
-                      style={{ display: "flex", gap: 6, padding: "2px 0" }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selected.has(member)}
-                        onChange={(e) => {
-                          const next = new Set(selected);
-                          if (e.target.checked) next.add(member);
-                          else next.delete(member);
-                          apply(next);
-                        }}
-                      />
-                      {member}
-                    </label>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setFilterField(null)}
-                    style={{ marginTop: 6 }}
-                  >
-                    Close
-                  </button>
-                </>
-              );
-            })()}
-          </div>
-        )}
+        <CornerControls
+          result={result}
+          onSpecChange={onSpecChange}
+          top={scroll.top}
+          left={scroll.left}
+          width={rowHeaderWidth}
+          height={headerHeight}
+        />
         {headers}
         {rows}
         {editing && cellEditor?.type === "select" && (
@@ -701,9 +555,3 @@ function conditionalStyle(
   return { background: `hsl(${hue} 70% 88%)` };
 }
 
-function kpiIcon(value: number, sorted: number[]): string {
-  if (sorted.length < 3) return "●";
-  const p33 = sorted[Math.floor(sorted.length / 3)]!;
-  const p66 = sorted[Math.floor((sorted.length * 2) / 3)]!;
-  return value >= p66 ? "▲" : value >= p33 ? "●" : "▼";
-}

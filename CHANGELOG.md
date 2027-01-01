@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Refactor: pivot.ts split into kernel/groups/post/showAs/expr;
+  engine shares show-as + expression code with kernel (also fixes
+  engine percentOfParent/index); header model single-sourced in
+  core; DOM/Canvas share conditional-range computation; corner
+  controls extracted. Largest src file 1108 -> 557 lines.
+- Perf: ingest 1.75x, pivot 1.15x, CSV 1.12x, columnar 0.65x
+  (medians, docs/BENCHMARKS.md).
+- Tests: regression golden suite (20 specs, UPDATE_GOLDEN=1) +
+  jsdom integration e2e (19 tests); npm run test:regression /
+  test:e2e.
+- Language evaluation with measured Rust/WASM prototype:
+  docs/language-evaluation.md — staying TypeScript.
+
 ## 0.9.0 — 2027-01-01 (remaining VCL gaps)
 
 - Custom summaries: MeasureSpec.customAgg + host-registered

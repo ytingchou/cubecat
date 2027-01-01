@@ -1,0 +1,2091 @@
+{
+  "seed": 12648430,
+  "rowCount": 240,
+  "cases": {
+    "basic-sum-count-avg": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Online"
+        ],
+        [
+          "Partner"
+        ],
+        [
+          "Retail"
+        ]
+      ],
+      "measureNames": [
+        "Sales",
+        "Rows",
+        "Avg amount"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 12,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        14649.72,
+        27,
+        542.582222222,
+        10992.3,
+        22,
+        499.65,
+        7696.03,
+        17,
+        452.707647059,
+        33338.05,
+        66,
+        505.121969697,
+        12428.5,
+        21,
+        591.833333333,
+        10748.35,
+        20,
+        537.4175,
+        9874.94,
+        19,
+        519.733684211,
+        33051.79,
+        60,
+        550.863166667,
+        10632.44,
+        17,
+        625.437647059,
+        11043.43,
+        23,
+        480.149130435,
+        6933.81,
+        15,
+        462.254,
+        28609.68,
+        55,
+        520.176,
+        9730.89,
+        20,
+        486.5445,
+        11484.11,
+        21,
+        546.862380952,
+        10304.85,
+        18,
+        572.491666667,
+        31519.85,
+        59,
+        534.234745763,
+        47441.55,
+        85,
+        558.135882353,
+        44268.19,
+        86,
+        514.746395349,
+        34809.63,
+        69,
+        504.487391304,
+        126519.37,
+        240,
+        527.164041667
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "showas-percent-of-grand-total": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        [
+          null
+        ],
+        [
+          "Gadget"
+        ],
+        [
+          "Gizmo"
+        ],
+        [
+          "Widget"
+        ]
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 5,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        0.00966397477319,
+        0.0680191499531,
+        0.0732381926973,
+        0.112580231786,
+        33338.05,
+        0.0121997129768,
+        0.100920119978,
+        0.0624249077434,
+        0.0856942300614,
+        33051.79,
+        0.0115077240742,
+        0.107820960538,
+        0.0625670203701,
+        0.0442331478571,
+        28609.68,
+        0.01565301819,
+        0.0867573874261,
+        0.0784649022517,
+        0.0682553193238,
+        31519.85,
+        6202.54,
+        45992.02,
+        35007.28,
+        39317.53,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "showas-percent-of-parent-row-total": {
+      "rowKeys": [
+        [
+          "East",
+          "Epsilon"
+        ],
+        [
+          "East",
+          "Zeta"
+        ],
+        [
+          "North",
+          "Alpha"
+        ],
+        [
+          "North",
+          "Beta"
+        ],
+        [
+          "South",
+          "Delta"
+        ],
+        [
+          "South",
+          "Gamma"
+        ],
+        [
+          "West",
+          "Eta"
+        ],
+        [
+          "West",
+          "Theta"
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 9,
+      "columnCount": 2,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        0.441657205505,
+        14723.99,
+        0.558342794495,
+        18614.06,
+        0.547131032843,
+        18083.66,
+        0.452868967157,
+        14968.13,
+        0.611545113402,
+        17496.11,
+        0.388454886598,
+        11113.57,
+        0.476310642341,
+        15013.24,
+        0.523689357659,
+        16506.61,
+        126519.37,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "showas-index": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Online"
+        ],
+        [
+          "Partner"
+        ],
+        [
+          "Retail"
+        ]
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 4,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        1.17189116863,
+        0.942353036668,
+        0.839042910098,
+        33338.05,
+        1.00281745081,
+        0.929420121821,
+        1.0859181561,
+        33051.79,
+        0.991101403888,
+        1.10320504158,
+        0.880879595757,
+        28609.68,
+        0.823316031658,
+        1.04130620684,
+        1.18827003635,
+        31519.85,
+        47441.55,
+        44268.19,
+        34809.63,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "showas-running-total-and-rank": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Running",
+        "Rank"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 4,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        33338.05,
+        1,
+        33338.05,
+        33338.05,
+        66389.84,
+        2,
+        33051.79,
+        33051.79,
+        94999.52,
+        4,
+        28609.68,
+        28609.68,
+        126519.37,
+        3,
+        31519.85,
+        31519.85,
+        126519.37,
+        126519.37,
+        126519.37,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "subtotals-multi-level": {
+      "rowKeys": [
+        [
+          "East",
+          "Epsilon",
+          "Online"
+        ],
+        [
+          "East",
+          "Epsilon",
+          "Partner"
+        ],
+        [
+          "East",
+          "Epsilon",
+          "Retail"
+        ],
+        [
+          "East",
+          "Epsilon",
+          "Epsilon Subtotal"
+        ],
+        [
+          "East",
+          "Zeta",
+          "Online"
+        ],
+        [
+          "East",
+          "Zeta",
+          "Partner"
+        ],
+        [
+          "East",
+          "Zeta",
+          "Retail"
+        ],
+        [
+          "East",
+          "Zeta",
+          "Zeta Subtotal"
+        ],
+        [
+          "East",
+          "East Subtotal",
+          null
+        ],
+        [
+          "North",
+          "Alpha",
+          "Online"
+        ],
+        [
+          "North",
+          "Alpha",
+          "Partner"
+        ],
+        [
+          "North",
+          "Alpha",
+          "Retail"
+        ],
+        [
+          "North",
+          "Alpha",
+          "Alpha Subtotal"
+        ],
+        [
+          "North",
+          "Beta",
+          "Online"
+        ],
+        [
+          "North",
+          "Beta",
+          "Partner"
+        ],
+        [
+          "North",
+          "Beta",
+          "Retail"
+        ],
+        [
+          "North",
+          "Beta",
+          "Beta Subtotal"
+        ],
+        [
+          "North",
+          "North Subtotal",
+          null
+        ],
+        [
+          "South",
+          "Delta",
+          "Online"
+        ],
+        [
+          "South",
+          "Delta",
+          "Partner"
+        ],
+        [
+          "South",
+          "Delta",
+          "Retail"
+        ],
+        [
+          "South",
+          "Delta",
+          "Delta Subtotal"
+        ],
+        [
+          "South",
+          "Gamma",
+          "Online"
+        ],
+        [
+          "South",
+          "Gamma",
+          "Partner"
+        ],
+        [
+          "South",
+          "Gamma",
+          "Retail"
+        ],
+        [
+          "South",
+          "Gamma",
+          "Gamma Subtotal"
+        ],
+        [
+          "South",
+          "South Subtotal",
+          null
+        ],
+        [
+          "West",
+          "Eta",
+          "Online"
+        ],
+        [
+          "West",
+          "Eta",
+          "Partner"
+        ],
+        [
+          "West",
+          "Eta",
+          "Retail"
+        ],
+        [
+          "West",
+          "Eta",
+          "Eta Subtotal"
+        ],
+        [
+          "West",
+          "Theta",
+          "Online"
+        ],
+        [
+          "West",
+          "Theta",
+          "Partner"
+        ],
+        [
+          "West",
+          "Theta",
+          "Retail"
+        ],
+        [
+          "West",
+          "Theta",
+          "Theta Subtotal"
+        ],
+        [
+          "West",
+          "West Subtotal",
+          null
+        ],
+        [
+          null,
+          null,
+          null
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Sales",
+        "Rows"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "subtotal",
+        "data",
+        "data",
+        "data",
+        "subtotal",
+        "subtotal",
+        "data",
+        "data",
+        "data",
+        "subtotal",
+        "data",
+        "data",
+        "data",
+        "subtotal",
+        "subtotal",
+        "data",
+        "data",
+        "data",
+        "subtotal",
+        "data",
+        "data",
+        "data",
+        "subtotal",
+        "subtotal",
+        "data",
+        "data",
+        "data",
+        "subtotal",
+        "data",
+        "data",
+        "data",
+        "subtotal",
+        "subtotal",
+        "grandTotal"
+      ],
+      "rowCount": 37,
+      "columnCount": 4,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        3508.3,
+        7,
+        3508.3,
+        7,
+        8097.61,
+        16,
+        8097.61,
+        16,
+        3118.08,
+        8,
+        3118.08,
+        8,
+        14723.99,
+        31,
+        14723.99,
+        31,
+        11141.42,
+        20,
+        11141.42,
+        20,
+        2894.69,
+        6,
+        2894.69,
+        6,
+        4577.95,
+        9,
+        4577.95,
+        9,
+        18614.06,
+        35,
+        18614.06,
+        35,
+        33338.05,
+        66,
+        33338.05,
+        66,
+        5066.72,
+        10,
+        5066.72,
+        10,
+        7024.25,
+        11,
+        7024.25,
+        11,
+        5992.69,
+        11,
+        5992.69,
+        11,
+        18083.66,
+        32,
+        18083.66,
+        32,
+        7361.78,
+        11,
+        7361.78,
+        11,
+        3724.1,
+        9,
+        3724.1,
+        9,
+        3882.25,
+        8,
+        3882.25,
+        8,
+        14968.13,
+        28,
+        14968.13,
+        28,
+        33051.79,
+        60,
+        33051.79,
+        60,
+        7233.16,
+        11,
+        7233.16,
+        11,
+        5172.35,
+        11,
+        5172.35,
+        11,
+        5090.6,
+        10,
+        5090.6,
+        10,
+        17496.11,
+        32,
+        17496.11,
+        32,
+        3399.28,
+        6,
+        3399.28,
+        6,
+        5871.08,
+        12,
+        5871.08,
+        12,
+        1843.21,
+        5,
+        1843.21,
+        5,
+        11113.57,
+        23,
+        11113.57,
+        23,
+        28609.68,
+        55,
+        28609.68,
+        55,
+        5141.06,
+        11,
+        5141.06,
+        11,
+        4803.4,
+        9,
+        4803.4,
+        9,
+        5068.78,
+        9,
+        5068.78,
+        9,
+        15013.24,
+        29,
+        15013.24,
+        29,
+        4589.83,
+        9,
+        4589.83,
+        9,
+        6680.71,
+        12,
+        6680.71,
+        12,
+        5236.07,
+        9,
+        5236.07,
+        9,
+        16506.61,
+        30,
+        16506.61,
+        30,
+        31519.85,
+        59,
+        31519.85,
+        59,
+        126519.37,
+        240,
+        126519.37,
+        240
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "custom-agg-host-registered": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Range",
+        "Spread %",
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 6,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        923.48,
+        1.82823170521,
+        33338.05,
+        33338.05,
+        33338.05,
+        33338.05,
+        975.48,
+        1.77082088444,
+        33051.79,
+        33051.79,
+        33051.79,
+        33051.79,
+        898.65,
+        1.72758835471,
+        28609.68,
+        28609.68,
+        28609.68,
+        28609.68,
+        922.92,
+        1.72755517555,
+        31519.85,
+        31519.85,
+        31519.85,
+        31519.85,
+        126519.37,
+        126519.37,
+        126519.37,
+        126519.37,
+        126519.37,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "subtotal-agg-override": {
+      "rowKeys": [
+        [
+          "East",
+          "Epsilon"
+        ],
+        [
+          "East",
+          "Zeta"
+        ],
+        [
+          "East",
+          "East Subtotal"
+        ],
+        [
+          "North",
+          "Alpha"
+        ],
+        [
+          "North",
+          "Beta"
+        ],
+        [
+          "North",
+          "North Subtotal"
+        ],
+        [
+          "South",
+          "Delta"
+        ],
+        [
+          "South",
+          "Gamma"
+        ],
+        [
+          "South",
+          "South Subtotal"
+        ],
+        [
+          "West",
+          "Eta"
+        ],
+        [
+          "West",
+          "Theta"
+        ],
+        [
+          "West",
+          "West Subtotal"
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "subtotal",
+        "data",
+        "data",
+        "subtotal",
+        "data",
+        "data",
+        "subtotal",
+        "data",
+        "data",
+        "subtotal",
+        "grandTotal"
+      ],
+      "rowCount": 13,
+      "columnCount": 2,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        14723.99,
+        14723.99,
+        18614.06,
+        18614.06,
+        505.121969697,
+        505.121969697,
+        18083.66,
+        18083.66,
+        14968.13,
+        14968.13,
+        550.863166667,
+        550.863166667,
+        17496.11,
+        17496.11,
+        11113.57,
+        11113.57,
+        520.176,
+        520.176,
+        15013.24,
+        15013.24,
+        16506.61,
+        16506.61,
+        534.234745763,
+        534.234745763,
+        126519.37,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "decimal-exact-sum": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Online"
+        ],
+        [
+          "Partner"
+        ],
+        [
+          "Retail"
+        ]
+      ],
+      "measureNames": [
+        "Price",
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 8,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        12857969.673,
+        14649.72,
+        10397131.7785,
+        10992.3,
+        7052145.27237,
+        7696.03,
+        30307246.7238,
+        33338.05,
+        10891185.0831,
+        12428.5,
+        11434851.024,
+        10748.35,
+        8978201.80716,
+        9874.94,
+        31304237.9142,
+        33051.79,
+        9517638.67435,
+        10632.44,
+        12381099.0395,
+        11043.43,
+        8048799.22141,
+        6933.81,
+        29947536.9353,
+        28609.68,
+        12586429.2763,
+        9730.89,
+        9936295.69131,
+        11484.11,
+        7475337.19992,
+        10304.85,
+        29998062.1675,
+        31519.85,
+        45853222.7067,
+        47441.55,
+        44149377.5333,
+        44268.19,
+        31554483.5009,
+        34809.63,
+        121557083.741,
+        126519.37
+      ],
+      "exactText": [
+        "12,857,969.672955",
+        null,
+        "10,397,131.778495",
+        null,
+        "7,052,145.272374",
+        null,
+        "30,307,246.723824",
+        null,
+        "10,891,185.083062",
+        null,
+        "11,434,851.023961",
+        null,
+        "8,978,201.807164",
+        null,
+        "31,304,237.914187",
+        null,
+        "9,517,638.674346",
+        null,
+        "12,381,099.039527",
+        null,
+        "8,048,799.221409",
+        null,
+        "29,947,536.935282",
+        null,
+        "12,586,429.276304",
+        null,
+        "9,936,295.69131",
+        null,
+        "7,475,337.199923",
+        null,
+        "29,998,062.167537",
+        null,
+        "45,853,222.706667",
+        null,
+        "44,149,377.533293",
+        null,
+        "31,554,483.50087",
+        null,
+        "121,557,083.74083",
+        null
+      ],
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "values-position-outer": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Sales",
+          "2026-01"
+        ],
+        [
+          "Sales",
+          "2026-02"
+        ],
+        [
+          "Sales",
+          "2026-03"
+        ],
+        [
+          "Sales",
+          "2026-04"
+        ],
+        [
+          "Sales",
+          "2026-05"
+        ],
+        [
+          "Sales",
+          "2026-06"
+        ],
+        [
+          "Cost",
+          "2026-01"
+        ],
+        [
+          "Cost",
+          "2026-02"
+        ],
+        [
+          "Cost",
+          "2026-03"
+        ],
+        [
+          "Cost",
+          "2026-04"
+        ],
+        [
+          "Cost",
+          "2026-05"
+        ],
+        [
+          "Cost",
+          "2026-06"
+        ]
+      ],
+      "measureNames": [
+        "Sales",
+        "Cost"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 14,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "outer",
+      "cells": [
+        5434.84,
+        7739.99,
+        5432.39,
+        3122.76,
+        7736.3,
+        3871.77,
+        33338.05,
+        3249.73,
+        4936.18,
+        3044.01,
+        1733.18,
+        4093.69,
+        2091.15,
+        19147.94,
+        4348.76,
+        7904.31,
+        4090.23,
+        5318.96,
+        4057.67,
+        7331.86,
+        33051.79,
+        2239.03,
+        4634.7,
+        2553.56,
+        3056.65,
+        2513.71,
+        4206.63,
+        19204.28,
+        3359.87,
+        1281.92,
+        4144.01,
+        8007.84,
+        7258.94,
+        4557.1,
+        28609.68,
+        1876.45,
+        631.9,
+        2488.58,
+        4505.37,
+        4210.56,
+        2553.08,
+        16265.94,
+        5431.07,
+        4948.33,
+        6071.58,
+        4657.43,
+        4394.35,
+        6017.09,
+        31519.85,
+        3075.92,
+        2679.22,
+        3328.01,
+        2751.06,
+        2431.05,
+        3243.16,
+        17508.42,
+        18574.54,
+        21874.55,
+        19738.21,
+        21106.99,
+        23447.26,
+        21777.82,
+        126519.37,
+        10441.13,
+        12882,
+        11414.16,
+        12046.26,
+        13249.01,
+        12094.02,
+        72126.58
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "values-position-rows": {
+      "rowKeys": [
+        [
+          "East",
+          "Sales"
+        ],
+        [
+          "East",
+          "Avg amount"
+        ],
+        [
+          "North",
+          "Sales"
+        ],
+        [
+          "North",
+          "Avg amount"
+        ],
+        [
+          "South",
+          "Sales"
+        ],
+        [
+          "South",
+          "Avg amount"
+        ],
+        [
+          "West",
+          "Sales"
+        ],
+        [
+          "West",
+          "Avg amount"
+        ],
+        [
+          "Sales"
+        ],
+        [
+          "Avg amount"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Online"
+        ],
+        [
+          "Retail"
+        ]
+      ],
+      "measureNames": [
+        "Sales",
+        "Avg amount"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal",
+        "grandTotal"
+      ],
+      "rowCount": 10,
+      "columnCount": 4,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        14649.72,
+        10992.3,
+        7696.03,
+        33338.05,
+        542.582222222,
+        499.65,
+        452.707647059,
+        505.121969697,
+        12428.5,
+        10748.35,
+        9874.94,
+        33051.79,
+        591.833333333,
+        537.4175,
+        519.733684211,
+        550.863166667,
+        10632.44,
+        11043.43,
+        6933.81,
+        28609.68,
+        625.437647059,
+        480.149130435,
+        462.254,
+        520.176,
+        9730.89,
+        11484.11,
+        10304.85,
+        31519.85,
+        486.5445,
+        546.862380952,
+        572.491666667,
+        534.234745763,
+        47441.55,
+        44268.19,
+        34809.63,
+        126519.37,
+        558.135882353,
+        514.746395349,
+        504.487391304,
+        527.164041667
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "topn-with-others": {
+      "rowKeys": [
+        [
+          "Zeta"
+        ],
+        [
+          "Alpha"
+        ],
+        [
+          "Delta"
+        ],
+        [
+          "Others"
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 2,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        18614.06,
+        18614.06,
+        18083.66,
+        18083.66,
+        17496.11,
+        17496.11,
+        72325.54,
+        72325.54,
+        126519.37,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "summary-filter": {
+      "rowKeys": [
+        [
+          "Alpha"
+        ],
+        [
+          "Delta"
+        ],
+        [
+          "Theta"
+        ],
+        [
+          "Zeta"
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 2,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        18083.66,
+        18083.66,
+        17496.11,
+        17496.11,
+        16506.61,
+        16506.61,
+        18614.06,
+        18614.06,
+        126519.37,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "calculated-fields": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Online"
+        ],
+        [
+          "Partner"
+        ],
+        [
+          "Retail"
+        ]
+      ],
+      "measureNames": [
+        "Sales",
+        "Cost",
+        "Profit",
+        "Margin %"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 16,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        14649.72,
+        8480.41,
+        6169.31,
+        0.421121359316,
+        10992.3,
+        6533.06,
+        4459.24,
+        0.405669423142,
+        7696.03,
+        4134.47,
+        3561.56,
+        0.462778861309,
+        33338.05,
+        19147.94,
+        14190.11,
+        0.425643071505,
+        12428.5,
+        7230.97,
+        5197.53,
+        0.418194472382,
+        10748.35,
+        6439.55,
+        4308.8,
+        0.400880135091,
+        9874.94,
+        5533.76,
+        4341.18,
+        0.439615835641,
+        33051.79,
+        19204.28,
+        13847.51,
+        0.418963995596,
+        10632.44,
+        5785.14,
+        4847.3,
+        0.455897235254,
+        11043.43,
+        6159.5,
+        4883.93,
+        0.442247562578,
+        6933.81,
+        4321.3,
+        2612.51,
+        0.376778423406,
+        28609.68,
+        16265.94,
+        12343.74,
+        0.431453270362,
+        9730.89,
+        5458.06,
+        4272.83,
+        0.439099609594,
+        11484.11,
+        6592.81,
+        4891.3,
+        0.425918943653,
+        10304.85,
+        5457.55,
+        4847.3,
+        0.470390156092,
+        31519.85,
+        17508.42,
+        14011.43,
+        0.444527178905,
+        47441.55,
+        26954.58,
+        20486.97,
+        0.431836017162,
+        44268.19,
+        25724.92,
+        18543.27,
+        0.418884756752,
+        34809.63,
+        19447.08,
+        15362.55,
+        0.441330459416,
+        126519.37,
+        72126.58,
+        54392.79,
+        0.429916699712
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "collapsed-groups": {
+      "rowKeys": [
+        [
+          "East",
+          "East Subtotal"
+        ],
+        [
+          "North",
+          "North Subtotal"
+        ],
+        [
+          "South",
+          "Delta"
+        ],
+        [
+          "South",
+          "Gamma"
+        ],
+        [
+          "South",
+          "South Subtotal"
+        ],
+        [
+          "West",
+          "Eta"
+        ],
+        [
+          "West",
+          "Theta"
+        ],
+        [
+          "West",
+          "West Subtotal"
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "subtotal",
+        "subtotal",
+        "data",
+        "data",
+        "subtotal",
+        "data",
+        "data",
+        "subtotal",
+        "grandTotal"
+      ],
+      "rowCount": 9,
+      "columnCount": 2,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        33338.05,
+        33338.05,
+        33051.79,
+        33051.79,
+        17496.11,
+        17496.11,
+        11113.57,
+        11113.57,
+        28609.68,
+        28609.68,
+        15013.24,
+        15013.24,
+        16506.61,
+        16506.61,
+        31519.85,
+        31519.85,
+        126519.37,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "filters": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        [
+          null
+        ],
+        [
+          "Gadget"
+        ],
+        [
+          "Gizmo"
+        ],
+        [
+          "Widget"
+        ]
+      ],
+      "measureNames": [
+        "Sales",
+        "Qty"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 10,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        871.51,
+        13,
+        6978.64,
+        69,
+        3771.92,
+        30,
+        8626.45,
+        77,
+        20248.52,
+        189,
+        1330.37,
+        6,
+        8565.03,
+        73,
+        5837.92,
+        43,
+        3301.72,
+        37,
+        19035.04,
+        159,
+        546.84,
+        3,
+        9449.49,
+        95,
+        3948.67,
+        28,
+        2403.87,
+        28,
+        16348.87,
+        154,
+        null,
+        null,
+        7634.56,
+        65,
+        5800.46,
+        50,
+        5169.63,
+        50,
+        18604.65,
+        165,
+        2748.72,
+        22,
+        32627.72,
+        302,
+        19358.97,
+        151,
+        19501.67,
+        192,
+        74237.08,
+        667
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 132
+    },
+    "grouping-date-month": {
+      "rowKeys": [
+        [
+          "2026-01"
+        ],
+        [
+          "2026-02"
+        ],
+        [
+          "2026-03"
+        ],
+        [
+          "2026-04"
+        ],
+        [
+          "2026-05"
+        ],
+        [
+          "2026-06"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Online"
+        ],
+        [
+          "Partner"
+        ],
+        [
+          "Retail"
+        ]
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 7,
+      "columnCount": 4,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        5881.14,
+        4713.77,
+        7979.63,
+        18574.54,
+        5927.41,
+        10341.41,
+        5605.73,
+        21874.55,
+        9155.47,
+        4677.46,
+        5905.28,
+        19738.21,
+        8342.27,
+        7755.9,
+        5008.82,
+        21106.99,
+        9715.63,
+        8027.66,
+        5703.97,
+        23447.26,
+        8419.63,
+        8751.99,
+        4606.2,
+        21777.82,
+        47441.55,
+        44268.19,
+        34809.63,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "grouping-number-bin": {
+      "rowKeys": [
+        [
+          "0–249"
+        ],
+        [
+          "250–499"
+        ],
+        [
+          "500–749"
+        ],
+        [
+          "750–999"
+        ]
+      ],
+      "columnKeys": [
+        []
+      ],
+      "measureNames": [
+        "Rows",
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 5,
+      "columnCount": 4,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        43,
+        6136.67,
+        43,
+        6136.67,
+        64,
+        23347.2,
+        64,
+        23347.2,
+        69,
+        41802.15,
+        69,
+        41802.15,
+        64,
+        55233.35,
+        64,
+        55233.35,
+        240,
+        126519.37,
+        240,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "measure-sort": {
+      "rowKeys": [
+        [
+          "Gamma"
+        ],
+        [
+          "Epsilon"
+        ],
+        [
+          "Beta"
+        ],
+        [
+          "Eta"
+        ],
+        [
+          "Theta"
+        ],
+        [
+          "Delta"
+        ],
+        [
+          "Alpha"
+        ],
+        [
+          "Zeta"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Online"
+        ],
+        [
+          "Partner"
+        ],
+        [
+          "Retail"
+        ]
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "data",
+        "grandTotal"
+      ],
+      "rowCount": 9,
+      "columnCount": 4,
+      "hasRowGrandTotal": true,
+      "hasColumnGrandTotal": true,
+      "valuesPosition": "inner",
+      "cells": [
+        3399.28,
+        5871.08,
+        1843.21,
+        11113.57,
+        3508.3,
+        8097.61,
+        3118.08,
+        14723.99,
+        7361.78,
+        3724.1,
+        3882.25,
+        14968.13,
+        5141.06,
+        4803.4,
+        5068.78,
+        15013.24,
+        4589.83,
+        6680.71,
+        5236.07,
+        16506.61,
+        7233.16,
+        5172.35,
+        5090.6,
+        17496.11,
+        5066.72,
+        7024.25,
+        5992.69,
+        18083.66,
+        11141.42,
+        2894.69,
+        4577.95,
+        18614.06,
+        47441.55,
+        44268.19,
+        34809.63,
+        126519.37
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    },
+    "totals-disabled": {
+      "rowKeys": [
+        [
+          "East"
+        ],
+        [
+          "North"
+        ],
+        [
+          "South"
+        ],
+        [
+          "West"
+        ]
+      ],
+      "columnKeys": [
+        [
+          "Online"
+        ],
+        [
+          "Partner"
+        ],
+        [
+          "Retail"
+        ]
+      ],
+      "measureNames": [
+        "Sales"
+      ],
+      "rowKinds": [
+        "data",
+        "data",
+        "data",
+        "data"
+      ],
+      "rowCount": 4,
+      "columnCount": 3,
+      "hasRowGrandTotal": false,
+      "hasColumnGrandTotal": false,
+      "valuesPosition": "inner",
+      "cells": [
+        14649.72,
+        10992.3,
+        7696.03,
+        12428.5,
+        10748.35,
+        9874.94,
+        10632.44,
+        11043.43,
+        6933.81,
+        9730.89,
+        11484.11,
+        10304.85
+      ],
+      "exactText": null,
+      "inputRows": 240,
+      "filteredRows": 240
+    }
+  }
+}

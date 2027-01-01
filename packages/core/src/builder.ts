@@ -36,6 +36,8 @@ class ColumnBuilder {
   private dictionaryDropped = false;
   private sawValue = false;
   private sawBoolean = false;
+  private lastString: string | null = null;
+  private lastStringCode = -1;
   count = 0;
   private decimalChunks: BigInt64Array[] = [];
   private decimalMaxAbs = 0n;
@@ -62,8 +64,7 @@ class ColumnBuilder {
     const scalar = toScalar(raw);
     if (scalar === null) {
       this.nullCount++;
-      this.pushCode(-1);
-      this.pushValue(Number.NaN);
+      this.push(-1, Number.NaN);
       this.count++;
       return;
     }
@@ -90,8 +91,7 @@ class ColumnBuilder {
       this.dictionary.length = 0;
     }
     if (this.dictionaryDropped && typeof scalar === "number") {
-      this.pushCode(0);
-      this.pushValue(scalar);
+      this.push(0, scalar);
       this.count++;
       return;
     }
@@ -104,6 +104,8 @@ class ColumnBuilder {
         this.dictionary.push(scalar);
         this.codeOfNumber.set(scalar, code);
       }
+    } else if (typeof scalar === "string" && scalar === this.lastString) {
+      code = this.lastStringCode;
     } else {
       const key = String(scalar);
       code = this.codeOfString.get(key);
@@ -112,9 +114,12 @@ class ColumnBuilder {
         this.dictionary.push(scalar);
         this.codeOfString.set(key, code);
       }
+      if (typeof scalar === "string") {
+        this.lastString = scalar;
+        this.lastStringCode = code;
+      }
     }
-    this.pushCode(code);
-    this.pushValue(typeof scalar === "number" ? scalar : Number.NaN);
+    this.push(code, typeof scalar === "number" ? scalar : Number.NaN);
     this.count++;
   }
 
@@ -170,23 +175,18 @@ class ColumnBuilder {
     this.append(text);
   }
 
-  private pushCode(code: number): void {
+  /** Code + value share one chunk cadence and one offset counter. */
+  private push(code: number, value: number): void {
     if (this.codeOffset === CHUNK) {
       this.codeChunks.push(this.codeChunk);
       this.codeChunk = new Int32Array(CHUNK);
-      this.codeOffset = 0;
-    }
-    this.codeChunk[this.codeOffset++] = code;
-  }
-
-  private pushValue(value: number): void {
-    // valueChunks share the code chunk cadence: flush together.
-    const index = this.count % CHUNK;
-    if (index === 0 && this.count > 0) {
       this.valueChunks.push(this.valueChunk);
       this.valueChunk = new Float64Array(CHUNK);
+      this.codeOffset = 0;
     }
-    this.valueChunk[index] = value;
+    this.codeChunk[this.codeOffset] = code;
+    this.valueChunk[this.codeOffset] = value;
+    this.codeOffset++;
   }
 
   build(): Column {

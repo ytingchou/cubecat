@@ -128,3 +128,17 @@ naive pivot 283/288/292 ms); see `results.json` for all runs.
   fastest possible hand-rolled pivot (e.g. pre-interning dimension
   strings to integer ids would close some of the gap — at which
   point you are reinventing columnar encoding by hand).
+
+## Refactor pass 2027-01-02 (median of runs, same machine)
+| metric | before | after | ratio |
+|---|---|---|---|
+| ingest 1M fromRows | 1307 ms | 746 ms | 1.75x |
+| pivot 1M 81x39 | 173 ms | 151 ms | 1.15x |
+| CSV stream 1M | 2480 ms | 2216 ms | 1.12x |
+| columnar 1M | 22.10 MB | 14.47 MB | 0.65x |
+| Oracle pivot 100k x 100 | 95 ms | 91 ms | 1.04x |
+Wins: encodeColumn separate maps + Int32 value downcast, single-field
+group lookup table, lazy kernel state arrays, null filter mask,
+CSV unquoted-line fast path, builder single-offset push.
+WASM kernel prototype: see docs/language-evaluation.md (1.56x kernel,
+slower with transfer; not adopted).
