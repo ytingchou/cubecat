@@ -11,7 +11,7 @@ import {
   type PivotSpec,
   type ShowAs,
 } from "@cubecat/core";
-import { CanvasPivotGrid, PivotDesigner, PivotFilterBar } from "@cubecat/next";
+import { CanvasPivotGrid, PivotChart, PivotDesigner, PivotFilterBar, PivotGrid, PivotSlicers, PrefilterDialog } from "@cubecat/next";
 import "@cubecat/react/styles.css";
 
 /** Advanced pivot demo: 50k sales rows, designer, show-as, Top N. */
@@ -60,7 +60,11 @@ export function PivotDemo() {
   const [topN, setTopN] = useState(0);
   const [subtotals, setSubtotals] = useState(true);
   const [margin, setMargin] = useState(true);
-  const [conditional, setConditional] = useState<"dataBar" | "colorScale" | "none">("dataBar");
+  const [conditional, setConditional] = useState<"dataBar" | "colorScale" | "iconSet" | "none">("dataBar");
+  const [renderer, setRenderer] = useState<"canvas" | "dom">("canvas");
+  const [showChart, setShowChart] = useState(false);
+  const [showPrefilter, setShowPrefilter] = useState(false);
+  const [topOthers, setTopOthers] = useState(true);
   const [filters, setFilters] = useState<FilterSpec[]>([]);
   const [drill, setDrill] = useState<{ title: string; total: number; rows: Array<Record<string, unknown>> } | null>(null);
   const engine = useMemo(() => new PivotEngine(table), [table]);
@@ -68,7 +72,7 @@ export function PivotDemo() {
   const effectiveSpec: PivotSpec = {
     ...spec,
     values: spec.values.map((v) => ({ ...v, showAs })),
-    ...(topN > 0 ? { topN } : {}),
+    ...(topN > 0 ? { topN, topNOthers: topOthers } : {}),
     ...(subtotals ? { subtotals: true } : {}),
     ...(margin
       ? { calculatedFields: [{ name: "Margin %", expression: "Profit / Sales" }] }
@@ -99,6 +103,8 @@ export function PivotDemo() {
             <option value="percentOfColumnTotal">% of column total</option>
             <option value="runningTotalDown">Running total</option>
             <option value="rankInColumn">Rank in column</option>
+            <option value="percentOfParentRowTotal">% of parent row</option>
+            <option value="index">Index</option>
           </select>
         </label>
         <label>
@@ -135,9 +141,26 @@ export function PivotDemo() {
           <select value={conditional} onChange={(e) => setConditional(e.target.value as typeof conditional)}>
             <option value="dataBar">Data bars</option>
             <option value="colorScale">Color scale</option>
+            <option value="iconSet">KPI icons</option>
             <option value="none">None</option>
           </select>
         </label>
+        <label>
+          Renderer:{" "}
+          <select value={renderer} onChange={(e) => setRenderer(e.target.value as typeof renderer)}>
+            <option value="canvas">Canvas</option>
+            <option value="dom">DOM (header sort/filter + editing)</option>
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" checked={showChart} onChange={(e) => setShowChart(e.target.checked)} />{" "}
+          Chart
+        </label>
+        <label>
+          <input type="checkbox" checked={topOthers} onChange={(e) => setTopOthers(e.target.checked)} />{" "}
+          Top N Others
+        </label>
+        <button onClick={() => setShowPrefilter(true)}>Prefilter…</button>
         <button
           onClick={() => {
             const blob = new Blob([exportCsv(result)], { type: "text/csv" });
@@ -171,10 +194,55 @@ export function PivotDemo() {
           {engine.stats.cacheHits} cache hits · double-click a cell to drill through
         </span>
       </div>
+      <PivotSlicers
+        fields={[
+          { name: "Channel", members: ["Online", "Retail", "Partner", "Direct"] },
+          { name: "Region", members: ["North", "South", "East", "West", "Central"] },
+        ]}
+        filters={filters}
+        onChange={setFilters}
+      />
+      <div style={{ height: 12 }} />
       <PivotFilterBar fields={table.describe()} filters={filters} onChange={setFilters} />
       <div style={{ height: 12 }} />
-      <PivotDesigner fields={table.describe()} spec={spec} onChange={setSpec} />
+      <PivotDesigner
+        fields={table.describe()}
+        spec={spec}
+        onChange={setSpec}
+        fieldGroups={[
+          { name: "Geography", fields: ["Region", "Channel"] },
+          { name: "Product", fields: ["Category", "Quarter"] },
+        ]}
+      />
+      {showPrefilter && (
+        <PrefilterDialog
+          fields={table.describe().map((f) => f.name)}
+          filters={filters}
+          onChange={setFilters}
+          onClose={() => setShowPrefilter(false)}
+        />
+      )}
+      {showChart && <PivotChart result={result} type="bar" />}
       <div style={{ height: 12 }} />
+      {renderer === "dom" ? (
+        <PivotGrid
+          result={result}
+          height={480}
+          columnWidth={130}
+          rowHeaderWidth={280}
+          conditionalFormat={
+            conditional === "dataBar" || conditional === "colorScale"
+              ? conditional
+              : undefined
+          }
+          onSpecChange={(next) => {
+            setSpec(next);
+            if (next.filters) setFilters(next.filters);
+          }}
+          cellEditor={{ type: "number", min: 0 }}
+          onCellEdit={() => false}
+        />
+      ) : (
       <CanvasPivotGrid
         result={result}
         height={480}
@@ -197,6 +265,7 @@ export function PivotDemo() {
             : undefined
         }
       />
+      )}
       {drill && (
         <div
           style={{
