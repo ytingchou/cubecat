@@ -15,6 +15,7 @@
  *   await client.load(table);
  *   const result = await client.pivot(spec);
  */
+import { parseCsvStream } from "./csv.js";
 import { pivot } from "./pivot.js";
 import {
   deserializeTable,
@@ -26,20 +27,37 @@ import type { PivotResult, PivotSpec } from "./types.js";
 
 export type WorkerRequest =
   | { id: number; kind: "load"; table: SerializedTable }
+  | { id: number; kind: "loadCsv"; file: Blob; delimiter?: string }
   | { id: number; kind: "pivot"; spec: PivotSpec };
 
 export type WorkerResponse =
   | { id: number; kind: "loaded"; rowCount: number }
+  | { id: number; kind: "progress"; rows: number; bytes: number }
   | { id: number; kind: "result"; result: PivotResult }
   | { id: number; kind: "error"; message: string };
 
 /** Pure message handler — unit-testable without a real Worker. */
-export function createWorkerHandler(): (
+export function createWorkerHandler(
+  onProgress?: (response: WorkerResponse) => void,
+): (
   request: WorkerRequest,
-) => { response: WorkerResponse; transferables: ArrayBuffer[] } {
+) => Promise<{ response: WorkerResponse; transferables: ArrayBuffer[] }> {
   let table: ColumnarTable | null = null;
-  return (request) => {
+  return async (request) => {
     try {
+      if (request.kind === "loadCsv") {
+        // Parse inside the worker: a 300 MB CSV never touches the
+        // main thread; progress events keep the UI informed.
+        table = await parseCsvStream(request.file.stream(), {
+          ...(request.delimiter ? { delimiter: request.delimiter } : {}),
+          onProgress: ({ rows, bytes }) =>
+            onProgress?.({ id: request.id, kind: "progress", rows, bytes }),
+        });
+        return {
+          response: { id: request.id, kind: "loaded", rowCount: table.rowCount },
+          transferables: [],
+        };
+      }
       if (request.kind === "load") {
         table = deserializeTable(request.table);
         return {
@@ -69,6 +87,11 @@ export function createWorkerHandler(): (
 
 export interface PivotWorkerClient {
   load(table: ColumnarTable): Promise<number>;
+  /** Stream-parse a CSV File/Blob inside the worker. */
+  loadCsv(
+    file: Blob,
+    onProgress?: (progress: { rows: number; bytes: number }) => void,
+  ): Promise<number>;
   pivot(spec: PivotSpec): Promise<PivotResult>;
   terminate(): void;
 }
@@ -77,11 +100,19 @@ export function createPivotWorkerClient(worker: Worker): PivotWorkerClient {
   let nextId = 1;
   const pending = new Map<
     number,
-    { resolve: (r: WorkerResponse) => void; reject: (e: Error) => void }
+    {
+      resolve: (r: WorkerResponse) => void;
+      reject: (e: Error) => void;
+      onProgress?: (progress: { rows: number; bytes: number }) => void;
+    }
   >();
   worker.addEventListener("message", (event: MessageEvent<WorkerResponse>) => {
     const entry = pending.get(event.data.id);
     if (!entry) return;
+    if (event.data.kind === "progress") {
+      entry.onProgress?.({ rows: event.data.rows, bytes: event.data.bytes });
+      return;
+    }
     pending.delete(event.data.id);
     if (event.data.kind === "error") entry.reject(new Error(event.data.message));
     else entry.resolve(event.data);
@@ -90,9 +121,14 @@ export function createPivotWorkerClient(worker: Worker): PivotWorkerClient {
   const send = (
     request: WorkerRequest,
     transferables: ArrayBuffer[] = [],
+    onProgress?: (progress: { rows: number; bytes: number }) => void,
   ): Promise<WorkerResponse> =>
     new Promise((resolve, reject) => {
-      pending.set(request.id, { resolve, reject });
+      pending.set(request.id, {
+        resolve,
+        reject,
+        ...(onProgress ? { onProgress } : {}),
+      });
       worker.postMessage(request, { transfer: transferables });
     });
 
@@ -102,6 +138,14 @@ export function createPivotWorkerClient(worker: Worker): PivotWorkerClient {
       const response = await send(
         { id: nextId++, kind: "load", table: data },
         transferables,
+      );
+      return response.kind === "loaded" ? response.rowCount : 0;
+    },
+    async loadCsv(file, onProgress) {
+      const response = await send(
+        { id: nextId++, kind: "loadCsv", file },
+        [],
+        onProgress,
       );
       return response.kind === "loaded" ? response.rowCount : 0;
     },
@@ -126,9 +170,12 @@ if (
   typeof scope.WorkerGlobalScope !== "undefined" &&
   scope.self instanceof (scope.WorkerGlobalScope as never)
 ) {
-  const handler = createWorkerHandler();
+  const handler = createWorkerHandler((progress) => {
+    scope.self!.postMessage(progress);
+  });
   scope.self!.onmessage = (event: MessageEvent<WorkerRequest>) => {
-    const { response, transferables } = handler(event.data);
-    scope.self!.postMessage(response, { transfer: transferables });
+    void handler(event.data).then(({ response, transferables }) => {
+      scope.self!.postMessage(response, { transfer: transferables });
+    });
   };
 }

@@ -34,8 +34,9 @@ Legend: ✅ done · 🚧 in progress · ❌ not yet
 - ✅ One-pass kernel, inlined fast path (~160 ms / 1M rows)
 - ✅ Worker isolation + transferable buffers
 - ✅ Virtualized rendering, Excel keyboard/edit/copy
-- ❌ M2 Streaming ingest: CSV/Arrow in worker, OPFS source storage
-- ❌ M2 Canvas renderer (OffscreenCanvas)
+- ✅ Streaming ingest: CSV chunk parser + Arrow adapter, worker loadCsv with progress, OPFS source storage
+- ✅ Canvas renderer (sticky viewport canvas, O(1) DOM)
+- ❌ M3 OffscreenCanvas worker painting
 - ❌ M3 Incremental re-aggregation on field drag
 - ❌ M3 Optional WASM kernel behind the same spec
 

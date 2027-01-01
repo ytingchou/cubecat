@@ -1,0 +1,30 @@
+{
+  "description": "Apache Arrow adapter for CubeCat: Arrow tables and IPC streams into the columnar pivot engine.",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "arrow",
+    "pivot",
+    "columnar",
+    "olap"
+  ],
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "name": "@cubecat/arrow",
+  "peerDependencies": {
+    "@cubecat/core": "^0.2.0",
+    "apache-arrow": ">=17"
+  },
+  "sideEffects": false,
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "version": "0.2.0"
+}

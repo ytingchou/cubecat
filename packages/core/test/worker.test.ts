@@ -4,7 +4,7 @@ import { serializeTable } from "../src/serialize.js";
 import { createWorkerHandler } from "../src/worker.js";
 
 describe("worker protocol", () => {
-  it("loads a transferred table and pivots off-thread", () => {
+  it("loads a transferred table and pivots off-thread", async () => {
     const table = ColumnarTable.fromRows([
       { region: "N", amount: 10 },
       { region: "N", amount: 5 },
@@ -12,10 +12,10 @@ describe("worker protocol", () => {
     ]);
     const handler = createWorkerHandler();
     const { data } = serializeTable(table);
-    const loaded = handler({ id: 1, kind: "load", table: data });
+    const loaded = await handler({ id: 1, kind: "load", table: data });
     expect(loaded.response).toMatchObject({ kind: "loaded", rowCount: 3 });
 
-    const { response, transferables } = handler({
+    const { response, transferables } = await handler({
       id: 2,
       kind: "pivot",
       spec: {
@@ -30,9 +30,9 @@ describe("worker protocol", () => {
     expect(transferables).toHaveLength(1); // zero-copy result matrix
   });
 
-  it("returns agent-readable errors instead of throwing", () => {
+  it("returns agent-readable errors instead of throwing", async () => {
     const handler = createWorkerHandler();
-    const { response } = handler({
+    const { response } = await handler({
       id: 1,
       kind: "pivot",
       spec: { version: 1, rows: [], columns: [], values: [{ field: "x", agg: "sum" }] },

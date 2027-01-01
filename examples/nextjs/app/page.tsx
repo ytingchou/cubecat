@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ColumnarTable, pivot, type PivotSpec } from "@cubecat/core";
-import { PivotDesigner, PivotGrid } from "@cubecat/next";
+import { ColumnarTable, parseCsvStream, pivot, type PivotSpec } from "@cubecat/core";
+import { CanvasPivotGrid, PivotDesigner } from "@cubecat/next";
 import "@cubecat/react/styles.css";
 
 // Deterministic demo data: 200k rows generated in-browser.
@@ -28,7 +28,23 @@ function demoRows(n: number): Record<string, unknown>[] {
 }
 
 export default function Page() {
-  const table = useMemo(() => ColumnarTable.fromRows(demoRows(200_000)), []);
+  const [table, setTable] = useState(() =>
+    ColumnarTable.fromRows(demoRows(200_000)),
+  );
+  const [status, setStatus] = useState("");
+  const loadCsv = async (file: File) => {
+    setStatus(`Parsing ${file.name}…`);
+    const parsed = await parseCsvStream(file.stream(), {
+      onProgress: ({ rows, bytes }) =>
+        setStatus(
+          `Parsing… ${rows.toLocaleString()} rows, ${(bytes / 1024 / 1024).toFixed(1)} MB`,
+        ),
+    });
+    setTable(parsed);
+    setStatus(
+      `Loaded ${parsed.rowCount.toLocaleString()} rows from ${file.name}`,
+    );
+  };
   const [spec, setSpec] = useState<PivotSpec>({
     version: 1,
     rows: ["region", "channel"],
@@ -44,9 +60,23 @@ export default function Page() {
         Retained columnar memory: {(table.memoryBytes() / 1024 / 1024).toFixed(1)} MB ·
         last pivot: {result.stats.computeMs.toFixed(1)} ms
       </p>
+      <p>
+        <label>
+          Load your own CSV (streaming, try 300 MB):{" "}
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void loadCsv(file);
+            }}
+          />
+        </label>{" "}
+        {status}
+      </p>
       <PivotDesigner fields={table.describe()} spec={spec} onChange={setSpec} />
       <div style={{ height: 16 }} />
-      <PivotGrid result={result} height={520} />
+      <CanvasPivotGrid result={result} height={520} />
     </main>
   );
 }

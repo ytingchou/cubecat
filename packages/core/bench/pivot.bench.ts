@@ -60,3 +60,29 @@ for (const n of [100_000, 1_000_000]) {
     ].join("  "),
   );
 }
+
+// Streaming CSV ingest: 1M rows generated as chunks, never one string.
+{
+  const { parseCsvStream } = await import("../src/csv.js");
+  const header = "region,product,channel,month,amount,qty\n";
+  async function* csvChunks() {
+    yield new TextEncoder().encode(header);
+    const rand2 = mulberry32(7);
+    let remaining = 1_000_000;
+    while (remaining > 0) {
+      const batch = Math.min(remaining, 20_000);
+      let text = "";
+      for (let i = 0; i < batch; i++) {
+        text += `${regions[Math.floor(rand2() * 20)]},${products[Math.floor(rand2() * 200)]},${channels[Math.floor(rand2() * 4)]},${months[Math.floor(rand2() * 12)]},${Math.round(rand2() * 10000)},${1 + Math.floor(rand2() * 20)}\n`;
+      }
+      yield new TextEncoder().encode(text);
+      remaining -= batch;
+    }
+  }
+  const t0 = performance.now();
+  const table = await parseCsvStream(csvChunks());
+  const ms = performance.now() - t0;
+  console.log(
+    `csv-stream rows=1,000,000  parse+encode=${ms.toFixed(1)}ms  columnar=${(table.memoryBytes() / 1024 / 1024).toFixed(2)}MB`,
+  );
+}

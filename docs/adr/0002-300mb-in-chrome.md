@@ -1,6 +1,6 @@
 # ADR-0002: 300 MB datasets in Chrome, native-Excel feel
 
-Status: accepted (v0.1 implements steps 1–4; 5–7 are roadmap M2/M3)
+Status: accepted (v0.2 implements steps 1–6; step 7 is roadmap M3)
 
 ## Requirement
 
@@ -29,11 +29,11 @@ gracefully.
    (zero-copy). Dragging fields never blocks scroll.
 4. **Virtualized rendering (done).** DOM ∝ viewport. Excel keyboard,
    selection, TSV copy, type-to-edit.
-5. **Streaming ingest (M2).** Parse CSV/Arrow in the worker in chunks
+5. **Streaming ingest (done, v0.2).** Parse CSV/Arrow in the worker in chunks
    straight into columnar buffers; source file held in OPFS, never as
    one giant string/ArrayBuffer on the heap. Arrow IPC is the preferred
    wire format (already columnar — near zero-copy).
-6. **Canvas renderer (M2).** For extreme result sizes, paint cells to
+6. **Canvas renderer (done, v0.2).** For extreme result sizes, paint cells to
    canvas (OffscreenCanvas in worker) with a thin DOM overlay for
    selection/editor/accessibility. DOM virtualization is already smooth;
    canvas removes the last layout cost.

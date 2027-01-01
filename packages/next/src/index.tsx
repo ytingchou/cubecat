@@ -10,9 +10,10 @@
  * Server Component, Route Handler, or Edge runtime; only rendering
  * needs the client.
  */
-export { PivotGrid, PivotDesigner } from "@cubecat/react";
+export { PivotGrid, CanvasPivotGrid, PivotDesigner } from "@cubecat/react";
 export type {
   PivotGridProps,
+  CanvasPivotGridProps,
   PivotDesignerProps,
   DesignerField,
 } from "@cubecat/react";

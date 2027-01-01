@@ -1,0 +1,420 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
+import { cellAt, type PivotResult } from "@cubecat/core";
+import type { PivotGridProps } from "./PivotGrid.js";
+
+export interface CanvasPivotGridProps extends PivotGridProps {
+  theme?: {
+    background?: string;
+    headerBackground?: string;
+    totalBackground?: string;
+    selectedBackground?: string;
+    border?: string;
+    text?: string;
+    activeOutline?: string;
+    font?: string;
+  };
+}
+
+const DEFAULT_THEME = {
+  background: "#ffffff",
+  headerBackground: "#f3f5f9",
+  totalBackground: "#e8edf5",
+  selectedBackground: "#dbeafe",
+  border: "#d9dee7",
+  text: "#17202e",
+  activeOutline: "#2563eb",
+  font: "13px system-ui, -apple-system, 'Segoe UI', sans-serif",
+};
+
+/**
+ * Canvas renderer for extreme result sizes.
+ *
+ * A sticky canvas the size of the viewport paints only visible cells;
+ * scrolling triggers a repaint, never DOM layout. DOM node count is
+ * O(1) in the data. Selection, Excel keyboard, TSV copy and
+ * type-to-edit behave identically to the DOM PivotGrid; use the DOM
+ * grid when screen-reader cell access matters, canvas when the result
+ * matrix is huge or scroll smoothness is paramount (300 MB datasets).
+ */
+export function CanvasPivotGrid({
+  result,
+  height = 480,
+  rowHeight = 28,
+  columnWidth = 128,
+  rowHeaderWidth = 220,
+  locale,
+  onDrillThrough,
+  onCellEdit,
+  theme: themeOverrides,
+}: CanvasPivotGridProps) {
+  const theme = { ...DEFAULT_THEME, ...themeOverrides };
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [scroll, setScroll] = useState({ top: 0, left: 0 });
+  const [viewportWidth, setViewportWidth] = useState(960);
+  const [selection, setSelection] = useState({
+    row: 0,
+    column: 0,
+    anchorRow: 0,
+    anchorColumn: 0,
+  });
+  const [editing, setEditing] = useState<{
+    row: number;
+    column: number;
+    draft: string;
+  } | null>(null);
+
+  const formatter = useMemo(
+    () => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
+    [locale],
+  );
+  const headerHeight = rowHeight * (result.columnKeys[0]?.length ? 2 : 1);
+  const totalWidth = rowHeaderWidth + result.columnCount * columnWidth;
+  const totalHeight = headerHeight + result.rowCount * rowHeight;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() =>
+      setViewportWidth(el.clientWidth),
+    );
+    observer.observe(el);
+    setViewportWidth(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+
+  const columnLabel = useCallback(
+    (column: number): string => {
+      const measure = result.measureNames[column % result.measureNames.length]!;
+      const groupIndex = Math.floor(column / result.measureNames.length);
+      if (result.hasRowGrandTotal && groupIndex === result.columnKeys.length) {
+        return `Grand Total · ${measure}`;
+      }
+      const key = result.columnKeys[groupIndex]?.join(" / ") ?? "";
+      return key ? `${key} · ${measure}` : measure;
+    },
+    [result],
+  );
+
+  const rowLabel = useCallback(
+    (row: number): string => {
+      if (result.hasColumnGrandTotal && row === result.rowCount - 1) {
+        return "Grand Total";
+      }
+      return (
+        result.rowKeys[row]?.map((k) => String(k ?? "(blank)")).join(" / ") ??
+        ""
+      );
+    },
+    [result],
+  );
+
+  // Paint. Runs on scroll/selection/result change; draws viewport only.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(viewportWidth * dpr);
+    canvas.height = Math.round(height * dpr);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+    ctx.font = theme.font;
+    ctx.textBaseline = "middle";
+
+    const { top: scrollTop, left: scrollLeft } = scroll;
+    ctx.fillStyle = theme.background;
+    ctx.fillRect(0, 0, viewportWidth, height);
+
+    const firstRow = Math.max(0, Math.floor(scrollTop / rowHeight));
+    const lastRow = Math.min(
+      result.rowCount - 1,
+      Math.ceil((scrollTop + height) / rowHeight),
+    );
+    const firstCol = Math.max(
+      0,
+      Math.floor(Math.max(0, scrollLeft - rowHeaderWidth) / columnWidth),
+    );
+    const lastCol = Math.min(
+      result.columnCount - 1,
+      Math.ceil((scrollLeft + viewportWidth) / columnWidth),
+    );
+    const selR0 = Math.min(selection.row, selection.anchorRow);
+    const selR1 = Math.max(selection.row, selection.anchorRow);
+    const selC0 = Math.min(selection.column, selection.anchorColumn);
+    const selC1 = Math.max(selection.column, selection.anchorColumn);
+
+    const clipText = (text: string, x: number, y: number, w: number, align: "left" | "right") => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 2, y - rowHeight / 2, w - 4, rowHeight);
+      ctx.clip();
+      ctx.textAlign = align;
+      ctx.fillText(text, align === "right" ? x + w - 8 : x + 8, y);
+      ctx.restore();
+    };
+
+    // Data cells
+    for (let r = firstRow; r <= lastRow; r++) {
+      const y = headerHeight + r * rowHeight - scrollTop;
+      const isTotalRow =
+        result.hasColumnGrandTotal && r === result.rowCount - 1;
+      for (let c = firstCol; c <= lastCol; c++) {
+        const x = rowHeaderWidth + c * columnWidth - scrollLeft;
+        const isTotalCol =
+          result.hasRowGrandTotal &&
+          Math.floor(c / result.measureNames.length) ===
+            result.columnKeys.length;
+        if (r >= selR0 && r <= selR1 && c >= selC0 && c <= selC1) {
+          ctx.fillStyle = theme.selectedBackground;
+          ctx.fillRect(x, y, columnWidth, rowHeight);
+        } else if (isTotalRow || isTotalCol) {
+          ctx.fillStyle = theme.totalBackground;
+          ctx.fillRect(x, y, columnWidth, rowHeight);
+        }
+        ctx.strokeStyle = theme.border;
+        ctx.strokeRect(x + 0.5, y + 0.5, columnWidth, rowHeight);
+        const value = cellAt(result, r, c);
+        if (!Number.isNaN(value)) {
+          ctx.fillStyle = theme.text;
+          ctx.font = isTotalRow || isTotalCol ? `700 ${theme.font}` : theme.font;
+          clipText(formatter.format(value), x, y + rowHeight / 2, columnWidth, "right");
+          ctx.font = theme.font;
+        }
+      }
+      // Row header (frozen left)
+      ctx.fillStyle = isTotalRow ? theme.totalBackground : theme.headerBackground;
+      ctx.fillRect(0, y, rowHeaderWidth, rowHeight);
+      ctx.strokeStyle = theme.border;
+      ctx.strokeRect(0.5, y + 0.5, rowHeaderWidth, rowHeight);
+      ctx.fillStyle = theme.text;
+      ctx.font = `600 ${theme.font}`;
+      clipText(rowLabel(r), 0, y + rowHeight / 2, rowHeaderWidth, "left");
+      ctx.font = theme.font;
+    }
+
+    // Column headers (frozen top)
+    for (let c = firstCol; c <= lastCol; c++) {
+      const x = rowHeaderWidth + c * columnWidth - scrollLeft;
+      ctx.fillStyle = theme.headerBackground;
+      ctx.fillRect(x, 0, columnWidth, headerHeight);
+      ctx.strokeStyle = theme.border;
+      ctx.strokeRect(x + 0.5, 0.5, columnWidth, headerHeight);
+      ctx.fillStyle = theme.text;
+      ctx.font = `600 ${theme.font}`;
+      clipText(columnLabel(c), x, headerHeight - rowHeight / 2, columnWidth, "left");
+      ctx.font = theme.font;
+    }
+    // Corner
+    ctx.fillStyle = theme.headerBackground;
+    ctx.fillRect(0, 0, rowHeaderWidth, headerHeight);
+    ctx.strokeStyle = theme.border;
+    ctx.strokeRect(0.5, 0.5, rowHeaderWidth, headerHeight);
+    ctx.fillStyle = theme.text;
+    ctx.font = `600 ${theme.font}`;
+    clipText(
+      result.spec.rows.join(" / ") || "Σ Values",
+      0,
+      headerHeight - rowHeight / 2,
+      rowHeaderWidth,
+      "left",
+    );
+
+    // Active cell outline
+    const ax = rowHeaderWidth + selection.column * columnWidth - scrollLeft;
+    const ay = headerHeight + selection.row * rowHeight - scrollTop;
+    ctx.strokeStyle = theme.activeOutline;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ax + 1, ay + 1, columnWidth - 2, rowHeight - 2);
+    ctx.lineWidth = 1;
+  }, [
+    result, scroll, selection, viewportWidth, height, rowHeight,
+    columnWidth, rowHeaderWidth, headerHeight, formatter, columnLabel,
+    rowLabel, theme,
+  ]);
+
+  const moveSelection = useCallback(
+    (row: number, column: number, extend: boolean) => {
+      const nextRow = clamp(row, 0, result.rowCount - 1);
+      const nextCol = clamp(column, 0, result.columnCount - 1);
+      setSelection((prev) => ({
+        row: nextRow,
+        column: nextCol,
+        anchorRow: extend ? prev.anchorRow : nextRow,
+        anchorColumn: extend ? prev.anchorColumn : nextCol,
+      }));
+      const el = containerRef.current;
+      if (el) {
+        const y = headerHeight + nextRow * rowHeight;
+        const x = rowHeaderWidth + nextCol * columnWidth;
+        if (y < el.scrollTop + headerHeight) el.scrollTop = y - headerHeight;
+        if (y + rowHeight > el.scrollTop + height)
+          el.scrollTop = y + rowHeight - height;
+        if (x < el.scrollLeft + rowHeaderWidth)
+          el.scrollLeft = x - rowHeaderWidth;
+        if (x + columnWidth > el.scrollLeft + el.clientWidth)
+          el.scrollLeft = x + columnWidth - el.clientWidth;
+      }
+    },
+    [result, headerHeight, rowHeight, rowHeaderWidth, columnWidth, height],
+  );
+
+  const onMouseDown = (event: MouseEvent<HTMLCanvasElement>): void => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left + scroll.left;
+    const y = event.clientY - rect.top + scroll.top;
+    if (x < rowHeaderWidth || y < headerHeight) return;
+    const column = Math.floor((x - rowHeaderWidth) / columnWidth);
+    const row = Math.floor((y - headerHeight) / rowHeight);
+    moveSelection(row, column, event.shiftKey);
+    containerRef.current?.focus();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (editing) return;
+    const { row, column } = selection;
+    if (onCellEdit && (event.key === "Enter" || event.key === "F2")) {
+      const current = cellAt(result, row, column);
+      setEditing({ row, column, draft: Number.isNaN(current) ? "" : String(current) });
+      event.preventDefault();
+      return;
+    }
+    if (
+      onCellEdit && event.key.length === 1 && !event.ctrlKey && !event.metaKey &&
+      /[0-9.\-]/.test(event.key)
+    ) {
+      setEditing({ row, column, draft: event.key });
+      event.preventDefault();
+      return;
+    }
+    const page = Math.max(1, Math.floor(height / rowHeight) - 1);
+    const extend = event.shiftKey;
+    switch (event.key) {
+      case "ArrowDown": moveSelection(row + 1, column, extend); break;
+      case "ArrowUp": moveSelection(row - 1, column, extend); break;
+      case "ArrowRight": moveSelection(row, column + 1, extend); break;
+      case "ArrowLeft": moveSelection(row, column - 1, extend); break;
+      case "PageDown": moveSelection(row + page, column, extend); break;
+      case "PageUp": moveSelection(row - page, column, extend); break;
+      case "Home":
+        moveSelection(event.ctrlKey || event.metaKey ? 0 : row, 0, extend);
+        break;
+      case "End":
+        moveSelection(
+          event.ctrlKey || event.metaKey ? result.rowCount - 1 : row,
+          result.columnCount - 1, extend,
+        );
+        break;
+      case "a": case "A":
+        if (event.ctrlKey || event.metaKey) {
+          setSelection({
+            row: result.rowCount - 1, column: result.columnCount - 1,
+            anchorRow: 0, anchorColumn: 0,
+          });
+          break;
+        }
+        return;
+      case "c": case "C":
+        if (event.ctrlKey || event.metaKey) {
+          void copySelection();
+          break;
+        }
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
+
+  const copySelection = async (): Promise<void> => {
+    const r0 = Math.min(selection.row, selection.anchorRow);
+    const r1 = Math.max(selection.row, selection.anchorRow);
+    const c0 = Math.min(selection.column, selection.anchorColumn);
+    const c1 = Math.max(selection.column, selection.anchorColumn);
+    const lines: string[] = [];
+    for (let r = r0; r <= r1; r++) {
+      const cells: string[] = [];
+      for (let c = c0; c <= c1; c++) {
+        const v = cellAt(result, r, c);
+        cells.push(Number.isNaN(v) ? "" : String(v));
+      }
+      lines.push(cells.join("\t"));
+    }
+    await navigator.clipboard?.writeText(lines.join("\n"));
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className="cc-grid cc-canvas-grid"
+      role="grid"
+      aria-rowcount={result.rowCount}
+      aria-colcount={result.columnCount}
+      aria-label={`Pivot result, ${result.rowCount} rows by ${result.columnCount} columns`}
+      tabIndex={0}
+      style={{ height, overflow: "auto", position: "relative" }}
+      onScroll={(e) =>
+        setScroll({ top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft })
+      }
+      onKeyDown={onKeyDown}
+    >
+      <div style={{ width: totalWidth, height: totalHeight, position: "relative" }}>
+        <canvas
+          ref={canvasRef}
+          style={{
+            position: "sticky",
+            top: 0,
+            left: 0,
+            width: viewportWidth,
+            height,
+            display: "block",
+          }}
+          onMouseDown={onMouseDown}
+          onDoubleClick={() => onDrillThrough?.(selection.row, selection.column)}
+        />
+        {editing && (
+          <input
+            className="cc-editor"
+            autoFocus
+            value={editing.draft}
+            style={{
+              position: "absolute",
+              top: headerHeight + editing.row * rowHeight,
+              left: rowHeaderWidth + editing.column * columnWidth,
+              width: columnWidth,
+              height: rowHeight,
+              zIndex: 6,
+            }}
+            onChange={(e) => setEditing({ ...editing, draft: e.target.value })}
+            onBlur={() => setEditing(null)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                const value = Number(editing.draft);
+                if (!Number.isNaN(value)) onCellEdit?.(editing.row, editing.column, value);
+                setEditing(null);
+                moveSelection(editing.row + 1, editing.column, false);
+                containerRef.current?.focus();
+              } else if (e.key === "Escape") {
+                setEditing(null);
+                containerRef.current?.focus();
+              }
+              e.stopPropagation();
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}

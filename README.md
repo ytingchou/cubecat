@@ -71,9 +71,17 @@ export default function Page({ rows }: { rows: Record<string, unknown>[] }) {
 4. **Virtualized rendering** — DOM node count is a function of the
    viewport, not the data. Excel keyboard: arrows, Shift-select,
    PageUp/Down, Ctrl+Home/End, Ctrl+A, Ctrl+C (TSV), Enter/F2/type-to-edit.
-5. **Roadmap for the last mile** — OPFS streaming ingest (CSV/Arrow),
-   canvas renderer, incremental re-aggregation on drag, WASM kernel.
-   See [ADR-0002](docs/adr/0002-300mb-in-chrome.md).
+5. **Streaming ingest** — CSV parsed chunk-by-chunk straight into
+   columnar buffers (`parseCsvStream`, resumable at any byte boundary),
+   Arrow via `@cubecat/arrow`, source files persisted in **OPFS** so a
+   300 MB dataset survives reloads without touching the heap. The
+   worker client parses files off-thread with progress events
+   (`client.loadCsv(file, onProgress)`).
+6. **Canvas renderer** — `CanvasPivotGrid` paints only the viewport to a
+   sticky canvas: O(1) DOM nodes, repaint-on-scroll, same Excel
+   keyboard/selection/editing as the DOM grid.
+7. **Roadmap for the last mile** — incremental re-aggregation on drag,
+   WASM kernel. See [ADR-0002](docs/adr/0002-300mb-in-chrome.md).
 
 ## PivotSpec: the open standard
 
@@ -89,6 +97,7 @@ so an agent can self-repair in one round-trip.
 - `@cubecat/core` — columnar table, pivot kernel, validation, worker. Zero deps, SSR-safe.
 - `@cubecat/react` — virtualized `PivotGrid` + drag-and-drop `PivotDesigner`.
 - `@cubecat/next` — Next.js App Router adapter (client boundary handled).
+- `@cubecat/arrow` — Apache Arrow table / IPC stream adapter.
 
 ## Develop
 

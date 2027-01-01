@@ -22,3 +22,6 @@ export {
   type SortSpec,
 } from "./types.js";
 export { serializeTable, deserializeTable, type SerializedTable } from "./serialize.js";
+export { TableBuilder } from "./builder.js";
+export { parseCsvStream, parseCsvText, type CsvOptions } from "./csv.js";
+export { isOpfsAvailable, saveToOpfs, openFromOpfs, listOpfsFiles, deleteFromOpfs } from "./opfs.js";

@@ -80,6 +80,14 @@ export class ColumnarTable {
     return new ColumnarTable(rowCount, columns);
   }
 
+  /** Internal: build from already-encoded columns (builder / deserialize). */
+  static fromEncodedColumns(
+    rowCount: number,
+    columns: Map<string, Column>,
+  ): ColumnarTable {
+    return new ColumnarTable(rowCount, columns);
+  }
+
   column(name: string): Column {
     const col = this.columns.get(name);
     if (!col) {

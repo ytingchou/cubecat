@@ -4,3 +4,4 @@ export {
   type DesignerField,
   type PivotDesignerProps,
 } from "./PivotDesigner.js";
+export { CanvasPivotGrid, type CanvasPivotGridProps } from "./CanvasPivotGrid.js";
