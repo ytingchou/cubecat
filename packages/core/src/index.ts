@@ -5,7 +5,7 @@ export {
   type CodeArray,
   type Column,
 } from "./table.js";
-export { pivot, explainPivot } from "./pivot.js";
+export { pivot, explainPivot, type PivotOptions } from "./pivot.js";
 export { validatePivotSpec, assertValidPivotSpec } from "./validate.js";
 export {
   cellAt,
