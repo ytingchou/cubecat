@@ -54,3 +54,19 @@ describe("arrow zero-copy", () => {
     expect(cellAt(result, 0, 0)).toBe(15);
   });
 });
+
+describe("arrow decimal128", () => {
+  it("converts scaled words to exact decimal strings", async () => {
+    const { decimalWordsToString } = await import("../src/index.js");
+    // 9007199254740993.000001 scaled by 1e6, as 4 LE Uint32 words
+    let scaled = 9007199254740993000001n;
+    const words = new Uint32Array(4);
+    for (let i = 0; i < 4; i++) {
+      words[i] = Number(scaled & 0xffffffffn);
+      scaled >>= 32n;
+    }
+    expect(decimalWordsToString(words, 6)).toBe("9007199254740993.000001");
+    expect(decimalWordsToString(new Uint32Array([0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff]), 6)).toBe("-0.000001");
+    expect(decimalWordsToString(new Uint32Array([42, 0, 0, 0]), 0)).toBe("42");
+  });
+});

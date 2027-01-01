@@ -41,6 +41,9 @@ Rules:
 | CSV | ~30–50% smaller | text exact | small |
 | Arrow IPC | ~5–15 MB, typed, near zero-copy client | Decimal128 native | medium (arrow-java) |
 
+For the k8s topology (Next.js frontend, Spring Boot BFF behind
+cluster DNS) and the Arrow endpoint, see `docs/arrow-k8s.md`.
+
 Recommendation: **NDJSON now** (one `ObjectMapper` line per row,
 decimal columns serialized as strings), **Arrow later** if payload
 stays at the worst case. CubeCat ingests both today

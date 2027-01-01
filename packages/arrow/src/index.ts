@@ -35,10 +35,41 @@ export function fromArrowTable(
     }
     if (allFast) return ColumnarTable.fromEncodedColumns(table.numRows, columns);
   }
-  const builder = new TableBuilder(fields);
+  // Decimal128 columns (Oracle NUMBER(20)/(20,6)) must stay exact:
+  // declare them as CubeCat decimals and feed scaled-integer words
+  // as decimal strings, never through Float64.
+  const fieldTypes: Record<
+    string,
+    { type: "decimal"; precision: number; scale: number }
+  > = {};
+  const decimalScales = new Map<string, number>();
+  for (const field of table.schema.fields) {
+    const type = field.type as { precision?: number; scale?: number };
+    if (field.type.toString().startsWith("Decimal") &&
+        typeof type.precision === "number" &&
+        typeof type.scale === "number") {
+      fieldTypes[field.name] = {
+        type: "decimal",
+        precision: type.precision,
+        scale: type.scale,
+      };
+      decimalScales.set(field.name, type.scale);
+    }
+  }
+  const builder = new TableBuilder(fields, { fieldTypes });
   const vectors = fields.map((name) => table.getChild(name)!);
   for (let row = 0; row < table.numRows; row++) {
-    builder.appendRow(vectors.map((vector) => normalize(vector.get(row))));
+    builder.appendRow(
+      vectors.map((vector, i) => {
+        const scale = decimalScales.get(fields[i]!);
+        const value = vector.get(row);
+        return scale === undefined
+          ? normalize(value)
+          : value === null || value === undefined
+            ? null
+            : decimalWordsToString(value as Uint32Array, scale);
+      }),
+    );
   }
   return builder.build();
 }
@@ -92,6 +123,26 @@ export async function fromArrowIPC(
   const batches = [];
   for await (const batch of reader) batches.push(batch);
   return fromArrowTable(new ArrowTable(batches), options);
+}
+
+/**
+ * Arrow Decimal128 value: 4 little-endian Uint32 words holding a
+ * signed scaled integer. Convert to an exact decimal string.
+ */
+export function decimalWordsToString(words: Uint32Array, scale: number): string {
+  let value = 0n;
+  for (let i = words.length - 1; i >= 0; i--) {
+    value = (value << 32n) | BigInt(words[i]! >>> 0);
+  }
+  const bits = BigInt(words.length * 32);
+  if (value >= 1n << (bits - 1n)) value -= 1n << bits;
+  const negative = value < 0n;
+  const digits = (negative ? -value : value).toString().padStart(scale + 1, "0");
+  const body =
+    scale === 0
+      ? digits
+      : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  return negative ? `-${body}` : body;
 }
 
 function normalize(value: unknown): unknown {

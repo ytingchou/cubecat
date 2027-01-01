@@ -12,7 +12,10 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -76,6 +79,7 @@ public class QueryJobService {
     volatile boolean cached;
     volatile String error;
     volatile Path resultFile;
+    volatile Path arrowFile;
 
     Job(String id) { this.id = id; }
 
@@ -87,7 +91,10 @@ public class QueryJobService {
     }
   }
 
-  private record CachedResult(Path file, long rows) {}
+  private record CachedResult(Path file, Path arrowFile, long rows) {}
+
+  private record ExtractOutcome(long rows, List<ArrowExtractWriter.Column> columns,
+                                Map<String, Map<String, Integer>> dictionaries) {}
 
   private final DataSource dataSource;
   private final Executor executor;
@@ -125,6 +132,7 @@ public class QueryJobService {
       job.rows = cached.rows();
       job.elapsedMs = 0;
       job.resultFile = cached.file();
+      job.arrowFile = cached.arrowFile();
       log.info("Job {} cache hit ({} rows)", job.id, cached.rows());
       return job.view();
     }
@@ -144,33 +152,53 @@ public class QueryJobService {
     return job != null && job.status == Status.DONE ? job.resultFile : null;
   }
 
+  /** Arrow IPC result file for a DONE job, or null. */
+  public Path arrowFile(String jobId) {
+    Job job = jobs.get(jobId);
+    return job != null && job.status == Status.DONE ? job.arrowFile : null;
+  }
+
   public boolean exists(String jobId) {
     return jobs.containsKey(jobId);
   }
 
   private void run(Job job, QueryParams params, String hash) {
     Path tmp = cacheDir.resolve("extract-" + job.id + ".tmp");
+    Path arrowTmp = cacheDir.resolve("extract-" + job.id + ".arrow.tmp");
     try {
-      long rows = executeExtract(params, tmp);
+      ExtractOutcome outcome = executeExtract(params, tmp);
+      long rows = outcome.rows();
       Path target = cacheDir.resolve(hash + ".ndjson");
       Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-      cache.put(hash, new CachedResult(target, rows));
+      // Second pass over the local result file: dictionary-encoded
+      // Arrow needs complete dictionaries (see ArrowExtractWriter).
+      // Production may write only the format it serves.
+      ArrowExtractWriter.write(target, arrowTmp,
+          outcome.columns(), outcome.dictionaries());
+      Path arrowTarget = cacheDir.resolve(hash + ".arrow");
+      Files.move(arrowTmp, arrowTarget, StandardCopyOption.REPLACE_EXISTING);
+      cache.put(hash, new CachedResult(target, arrowTarget, rows));
       job.rows = rows;
       job.resultFile = target;
+      job.arrowFile = arrowTarget;
       job.elapsedMs = System.currentTimeMillis() - job.startedAt;
       job.status = Status.DONE;
       log.info("Job {} done: {} rows in {} ms", job.id, rows, job.elapsedMs);
-    } catch (Exception e) {
-      job.error = e.getMessage();
+    } catch (Throwable e) {
+      // Throwable, not Exception: Arrow allocator init failures are
+      // Errors and must fail the job, not kill the executor thread
+      // leaving the job RUNNING forever.
+      job.error = String.valueOf(e.getMessage());
       job.elapsedMs = System.currentTimeMillis() - job.startedAt;
       job.status = Status.FAILED;
       log.error("Job {} failed", job.id, e);
       try { Files.deleteIfExists(tmp); } catch (Exception ignored) {}
+      try { Files.deleteIfExists(arrowTmp); } catch (Exception ignored) {}
     }
   }
 
   /** Stream the JDBC cursor into an NDJSON file; O(fetchSize) heap. */
-  private long executeExtract(QueryParams params, Path tmp) throws Exception {
+  private ExtractOutcome executeExtract(QueryParams params, Path tmp) throws Exception {
     long rows = 0;
     try (Connection conn = dataSource.getConnection();
          PreparedStatement ps = conn.prepareStatement(EXTRACT_SQL)) {
@@ -192,8 +220,17 @@ public class QueryJobService {
         ResultSetMetaData meta = rs.getMetaData();
         int columns = meta.getColumnCount();
         String[] names = new String[columns];
+        List<ArrowExtractWriter.Column> descriptors = new ArrayList<>();
+        Map<String, Map<String, Integer>> dictionaries = new HashMap<>();
         for (int c = 1; c <= columns; c++) {
           names[c - 1] = meta.getColumnLabel(c);
+          ArrowExtractWriter.Column descriptor = new ArrowExtractWriter.Column(
+              names[c - 1], meta.getColumnType(c),
+              meta.getPrecision(c), meta.getScale(c));
+          descriptors.add(descriptor);
+          if (descriptor.isText()) {
+            dictionaries.put(descriptor.name(), new LinkedHashMap<>());
+          }
         }
         while (rs.next()) {
           Map<String, Object> row = new LinkedHashMap<>();
@@ -207,15 +244,21 @@ public class QueryJobService {
               row.put(names[c - 1], date.toLocalDate().toString());
             } else {
               row.put(names[c - 1], value);
+              // Collect the Arrow dictionary in the same pass.
+              Map<String, Integer> dictionary = dictionaries.get(names[c - 1]);
+              if (dictionary != null && value != null) {
+                dictionary.computeIfAbsent(
+                    String.valueOf(value), k -> dictionary.size());
+              }
             }
           }
           writer.write(mapper.writeValueAsString(row));
           writer.newLine();
           rows++;
         }
+        return new ExtractOutcome(rows, descriptors, dictionaries);
       }
     }
-    return rows;
   }
 
   private static String sha256(String text) {

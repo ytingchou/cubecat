@@ -66,6 +66,11 @@ public class DemoDataInitializer implements ApplicationRunner {
           FX_RATE         DECIMAL(20,6)
         )""");
 
+    // Without indexes H2 plans the extract join as a nested loop;
+    // real Oracle extracts rely on indexes/statistics likewise.
+    jdbc.execute("CREATE INDEX IF NOT EXISTS IDX_ORDER_LINES_REGION ON ORDER_LINES(REGION)");
+    jdbc.execute("CREATE INDEX IF NOT EXISTS IDX_ORDER_LINES_MONTH ON ORDER_LINES(TXN_MONTH)");
+
     String[] regions = {"North", "South", "East", "West", "Central", "APAC", "EMEA", "LATAM"};
     String[] countries = {"TW", "JP", "KR", "SG", "AU", "DE", "FR", "US"};
     String[] cities = {"Taipei", "Tokyo", "Seoul", "Singapore", "Sydney", "Berlin", "Paris", "Austin"};

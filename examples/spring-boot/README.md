@@ -2,10 +2,12 @@
 
 Async extract jobs for the Next.js + Spring Boot + Oracle stack:
 one complex SQL (CTE + joins, up to ~4 minutes, no pagination,
-~100 columns, `NUMBER(20)` / `NUMBER(20,6)`), streamed as NDJSON.
+~100 columns, `NUMBER(20)` / `NUMBER(20,6)`), streamed as NDJSON
+or Arrow IPC.
 
-Design rationale: `docs/backend-spring-boot.md` and
-`docs/adr/0003-backend-bulk-extract.md` in the repo root.
+Design rationale: `docs/backend-spring-boot.md`,
+`docs/adr/0003-backend-bulk-extract.md`, and for the k8s
+Next.js + BFF topology `docs/arrow-k8s.md` in the repo root.
 
 ## Run
 
@@ -32,6 +34,18 @@ curl -s localhost:8080/api/queries/<jobId>
 
 # Download NDJSON (gzip when the client sends Accept-Encoding: gzip)
 curl -s localhost:8080/api/queries/<jobId>/result | head -2
+
+# Download the same extract as an Arrow IPC stream
+# (dictionary-encoded dimensions, Decimal128 NUMBER(20)/(20,6))
+curl -s localhost:8080/api/queries/<jobId>/arrow -o extract.arrow
+```
+
+Compare both formats (bytes, Node parse time, exact-total check)
+with the BFF running and the repo built:
+
+```bash
+npm run build   # repo root
+node examples/spring-boot/arrow-compare.mjs
 ```
 
 Submitting identical parameters again returns a DONE job instantly
@@ -48,11 +62,21 @@ does not re-run.
 - **Precision**: `NUMBER(20)` / `NUMBER(20,6)` come back from JDBC as
   `BigDecimal` and are serialized as JSON **strings**, never
   `doubleValue()`. CubeCat parses them exactly via `fieldTypes`.
+- **Arrow output** (`/{jobId}/arrow`): dictionary-encoded text
+  dimensions, Decimal128 decimals, 8,192-row batches written by
+  `ArrowExtractWriter`. Dictionaries are collected during the JDBC
+  pass and Arrow is written in a second pass over the local result
+  file (dictionary encoding needs complete dictionaries before the
+  first batch). Needs `--add-opens=java.base/java.nio=ALL-UNNAMED`
+  on JDK 21 — set in the spring-boot plugin for `mvn spring-boot:run`;
+  add it to the `java -jar` command / container entrypoint too.
 - **Parameters** are always `PreparedStatement`-bound.
 - **Statement timeout** 300s (`cubecat.query.timeout-seconds`), above
   the 4-minute worst case.
-- **CORS** allows `http://localhost:3000` (Next.js dev). The browser
-  downloads from Spring Boot directly; Next.js never relays payloads.
+- **CORS** allows `http://localhost:3000` (Next.js dev). In k8s the
+  browser reaches the BFF via an ingress path (recommended) or the
+  Next.js streaming proxy route — never cluster DNS directly.
+  See `docs/arrow-k8s.md`.
 
 ## Switching to real Oracle
 

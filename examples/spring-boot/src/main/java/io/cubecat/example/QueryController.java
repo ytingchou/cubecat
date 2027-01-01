@@ -16,8 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /**
- * Extract job API. The browser (Next.js client) talks to Spring Boot
- * directly; Next.js never relays the payload.
+ * Extract job API. In k8s the browser reaches this BFF either via an
+ * ingress path (recommended) or via the Next.js streaming proxy
+ * route; cluster-internal DNS is never browser-visible.
+ * See docs/arrow-k8s.md.
  */
 @RestController
 @RequestMapping("/api/queries")
@@ -63,6 +65,36 @@ public class QueryController {
         .contentType(MediaType.parseMediaType("application/x-ndjson"))
         .header(HttpHeaders.CONTENT_DISPOSITION,
             "attachment; filename=\"extract-" + jobId + ".ndjson\"")
+        .header("X-Row-Count", String.valueOf(view.rows()))
+        .header("X-Cached", String.valueOf(view.cached()))
+        .body(body);
+  }
+
+  /**
+   * Same extract as an Arrow IPC stream: dictionary-encoded text
+   * dimensions, Decimal128 for NUMBER(20)/(20,6). The frontend reads
+   * it with @cubecat/arrow (fromArrowIPC). No gzip: Arrow is
+   * already binary columnar (see docs/arrow-k8s.md for measured
+   * size/parse comparison — it is not automatically smaller).
+   */
+  @GetMapping(value = "/{jobId}/arrow",
+      produces = "application/vnd.apache.arrow.stream")
+  public ResponseEntity<StreamingResponseBody> arrow(
+      @PathVariable String jobId) {
+    if (!jobs.exists(jobId)) {
+      return ResponseEntity.notFound().build();
+    }
+    Path file = jobs.arrowFile(jobId);
+    if (file == null) {
+      return ResponseEntity.status(HttpStatus.CONFLICT).build();
+    }
+    QueryJobService.JobView view = jobs.status(jobId);
+    StreamingResponseBody body = out -> Files.copy(file, out);
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(
+            "application/vnd.apache.arrow.stream"))
+        .header(HttpHeaders.CONTENT_DISPOSITION,
+            "attachment; filename=\"extract-" + jobId + ".arrow\"")
         .header("X-Row-Count", String.valueOf(view.rows()))
         .header("X-Cached", String.valueOf(view.cached()))
         .body(body);

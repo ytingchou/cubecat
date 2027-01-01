@@ -30,6 +30,20 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-jdbc</artifactId>
     </dependency>
+    <!-- Arrow IPC output: dictionary-encoded dimensions,
+         Decimal128 for NUMBER(20)/(20,6). See docs/arrow-k8s.md. -->
+    <dependency>
+      <groupId>org.apache.arrow</groupId>
+      <artifactId>arrow-vector</artifactId>
+      <version>18.3.0</version>
+    </dependency>
+    <!-- Required at runtime: Arrow buffer allocation manager. -->
+    <dependency>
+      <groupId>org.apache.arrow</groupId>
+      <artifactId>arrow-memory-netty</artifactId>
+      <version>18.3.0</version>
+      <scope>runtime</scope>
+    </dependency>
     <!-- Demo database. Remove when connecting to real Oracle. -->
     <dependency>
       <groupId>com.h2database</groupId>
