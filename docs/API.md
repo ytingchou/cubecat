@@ -26,6 +26,13 @@ TypeScript; everything in `@cubecat/core` is SSR-safe and dependency-free.
   buffers for Workers / OPFS.
 - OPFS: `isOpfsAvailable()`, `saveToOpfs(name, blob)`,
   `openFromOpfs(name)`, `listOpfsFiles()`, `deleteFromOpfs(name)`.
+- `new RollupCache({ dataVersion, namespace?, ttlMs?, maxMemoryEntries? })`
+  — persist aggregated `PivotResult`s keyed by (dataVersion, spec):
+  OPFS when available, memory LRU fallback. `get(spec)`,
+  `set(spec, result)`, `getOrCompute(spec, compute)`, `clear()`,
+  `.stats` (`hits`/`misses`/`stores`/`persistent`). A new
+  `dataVersion` invalidates by missing; payloads embed and verify
+  the canonical spec, so collisions can only miss, never mislead.
 - Decimal: `parseDecimal(text, type)`, `formatDecimal(scaled, scale)`,
   `decimalToNumber(scaled, scale)`.
 
@@ -90,6 +97,8 @@ Import styles once: `import "@cubecat/react/styles.css"`.
   Excel keyboard: arrows, Shift-select, PageUp/Down, Ctrl+A/C (TSV),
   Enter/F2/type-to-edit.
 - `CanvasPivotGrid` — same props; sticky viewport canvas, O(1) DOM.
+  Value-only result changes repaint just the dirty-cell bounding box
+  (structural changes repaint fully).
 - `WorkerCanvasPivotGrid` — OffscreenCanvas painting in a Worker.
   Props: `result`, `height`, `rowHeight`, `columnWidth`,
   `rowHeaderWidth`.
@@ -109,10 +118,16 @@ Server Component just works; `@cubecat/core` itself is SSR-safe.
 
 ## @cubecat/arrow
 
-- `fromArrowTable(table, options?)` — Arrow → CubeCat. Zero-copy
-  buffer adoption for dictionary/Float64/Int32 columns by default;
-  `{ zeroCopy: false }` when grouping by a numeric column.
+- `fromArrowTable(table, options?)` — Arrow → CubeCat. Single-batch
+  dictionary/Float64/Int32 columns adopt buffers zero-copy;
+  multi-batch dictionary columns unify dictionaries and remap codes,
+  numeric/Decimal128 columns concatenate typed arrays (no per-row
+  objects, no decimal string round-trip). `{ zeroCopy: false }`
+  when grouping by a numeric column.
 - `fromArrowIPC(stream, options?)` — parse Arrow IPC stream/file.
+  LZ4_FRAME-compressed streams work out of the box: apache-arrow JS
+  ships no codec, so CubeCat registers its own LZ4 frame decoder
+  (checksum-verified) unless the host already registered one.
 - Peer dependency: `apache-arrow >= 17`.
 
 ## Contracts (frozen for 1.0)

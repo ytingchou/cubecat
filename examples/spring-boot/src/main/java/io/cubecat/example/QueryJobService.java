@@ -80,6 +80,13 @@ public class QueryJobService {
     volatile String error;
     volatile Path resultFile;
     volatile Path arrowFile;
+    volatile Path arrowLz4File;
+    // Retained so Arrow variants (lz4 / uncompressed) can be written
+    // lazily on first request instead of paying both at job time.
+    // Dictionaries are dimension members only — small by construction.
+    volatile List<ArrowExtractWriter.Column> columns;
+    volatile Map<String, Map<String, Integer>> dictionaries;
+    volatile String hash;
 
     Job(String id) { this.id = id; }
 
@@ -91,7 +98,11 @@ public class QueryJobService {
     }
   }
 
-  private record CachedResult(Path file, Path arrowFile, long rows) {}
+  private record CachedResult(Path file, Path arrowFile, Path arrowLz4File,
+                              long rows,
+                              List<ArrowExtractWriter.Column> columns,
+                              Map<String, Map<String, Integer>> dictionaries,
+                              String hash) {}
 
   private record ExtractOutcome(long rows, List<ArrowExtractWriter.Column> columns,
                                 Map<String, Map<String, Integer>> dictionaries) {}
@@ -104,18 +115,25 @@ public class QueryJobService {
   private final Path cacheDir;
   private final int timeoutSeconds;
   private final int fetchSize;
+  private final int arrowBatchSize;
+  private final boolean arrowCompressDefault;
 
   public QueryJobService(
       DataSource dataSource,
       @Qualifier("queryExecutor") Executor executor,
       @Value("${cubecat.query.cache-dir}") String cacheDir,
       @Value("${cubecat.query.timeout-seconds:300}") int timeoutSeconds,
-      @Value("${cubecat.query.fetch-size:1000}") int fetchSize) throws Exception {
+      @Value("${cubecat.query.fetch-size:1000}") int fetchSize,
+      @Value("${cubecat.arrow.batch-size:65536}") int arrowBatchSize,
+      @Value("${cubecat.arrow.compression:lz4}") String arrowCompression)
+      throws Exception {
     this.dataSource = dataSource;
     this.executor = executor;
     this.cacheDir = Path.of(cacheDir);
     this.timeoutSeconds = timeoutSeconds;
     this.fetchSize = fetchSize;
+    this.arrowBatchSize = arrowBatchSize;
+    this.arrowCompressDefault = !"none".equalsIgnoreCase(arrowCompression);
     Files.createDirectories(this.cacheDir);
   }
 
@@ -133,6 +151,10 @@ public class QueryJobService {
       job.elapsedMs = 0;
       job.resultFile = cached.file();
       job.arrowFile = cached.arrowFile();
+      job.arrowLz4File = cached.arrowLz4File();
+      job.columns = cached.columns();
+      job.dictionaries = cached.dictionaries();
+      job.hash = cached.hash();
       log.info("Job {} cache hit ({} rows)", job.id, cached.rows());
       return job.view();
     }
@@ -154,8 +176,57 @@ public class QueryJobService {
 
   /** Arrow IPC result file for a DONE job, or null. */
   public Path arrowFile(String jobId) {
+    return arrowFile(jobId, arrowCompressDefault);
+  }
+
+  /**
+   * Arrow IPC file in the requested compression, written lazily on
+   * first request and cached beside the NDJSON result. Returns null
+   * for unknown/unfinished jobs.
+   */
+  public Path arrowFile(String jobId, boolean compressLz4) {
     Job job = jobs.get(jobId);
-    return job != null && job.status == Status.DONE ? job.arrowFile : null;
+    if (job == null || job.status != Status.DONE) {
+      return null;
+    }
+    Path existing = compressLz4 ? job.arrowLz4File : job.arrowFile;
+    if (existing != null && Files.exists(existing)) {
+      return existing;
+    }
+    synchronized (job) {
+      existing = compressLz4 ? job.arrowLz4File : job.arrowFile;
+      if (existing != null && Files.exists(existing)) {
+        return existing;
+      }
+      try {
+        Path target = cacheDir.resolve(
+            job.hash + (compressLz4 ? ".arrow.lz4" : ".arrow"));
+        if (!Files.exists(target)) {
+          Path tmp = cacheDir.resolve(
+              "extract-" + job.id + (compressLz4 ? ".arrow.lz4.tmp" : ".arrow.tmp"));
+          ArrowExtractWriter.write(job.resultFile, tmp,
+              job.columns, job.dictionaries,
+              new ArrowExtractWriter.Options(arrowBatchSize, compressLz4));
+          Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+        if (compressLz4) {
+          job.arrowLz4File = target;
+        } else {
+          job.arrowFile = target;
+        }
+        return target;
+      } catch (Exception e) {
+        throw new IllegalStateException("Arrow write failed", e);
+      }
+    }
+  }
+
+  public boolean arrowCompressDefault() {
+    return arrowCompressDefault;
+  }
+
+  public int arrowBatchSize() {
+    return arrowBatchSize;
   }
 
   public boolean exists(String jobId) {
@@ -174,13 +245,25 @@ public class QueryJobService {
       // Arrow needs complete dictionaries (see ArrowExtractWriter).
       // Production may write only the format it serves.
       ArrowExtractWriter.write(target, arrowTmp,
-          outcome.columns(), outcome.dictionaries());
-      Path arrowTarget = cacheDir.resolve(hash + ".arrow");
+          outcome.columns(), outcome.dictionaries(),
+          new ArrowExtractWriter.Options(arrowBatchSize, arrowCompressDefault));
+      Path arrowTarget = cacheDir.resolve(
+          hash + (arrowCompressDefault ? ".arrow.lz4" : ".arrow"));
       Files.move(arrowTmp, arrowTarget, StandardCopyOption.REPLACE_EXISTING);
-      cache.put(hash, new CachedResult(target, arrowTarget, rows));
+      job.columns = outcome.columns();
+      job.dictionaries = outcome.dictionaries();
+      job.hash = hash;
+      cache.put(hash, new CachedResult(target,
+          arrowCompressDefault ? null : arrowTarget,
+          arrowCompressDefault ? arrowTarget : null,
+          rows, outcome.columns(), outcome.dictionaries(), hash));
       job.rows = rows;
       job.resultFile = target;
-      job.arrowFile = arrowTarget;
+      if (arrowCompressDefault) {
+        job.arrowLz4File = arrowTarget;
+      } else {
+        job.arrowFile = arrowTarget;
+      }
       job.elapsedMs = System.currentTimeMillis() - job.startedAt;
       job.status = Status.DONE;
       log.info("Job {} done: {} rows in {} ms", job.id, rows, job.elapsedMs);

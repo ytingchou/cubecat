@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
@@ -73,18 +74,32 @@ public class QueryController {
   /**
    * Same extract as an Arrow IPC stream: dictionary-encoded text
    * dimensions, Decimal128 for NUMBER(20)/(20,6). The frontend reads
-   * it with @cubecat/arrow (fromArrowIPC). No gzip: Arrow is
-   * already binary columnar (see docs/arrow-k8s.md for measured
-   * size/parse comparison — it is not automatically smaller).
+   * it with @cubecat/arrow (fromArrowIPC, which registers an LZ4
+   * decoder — apache-arrow JS ships none). Compression is Arrow IPC
+   * LZ4_FRAME by default (cubecat.arrow.compression); override per
+   * request with ?compress=lz4|none. Batch size is
+   * cubecat.arrow.batch-size (default 65536). See docs/arrow-k8s.md
+   * for the measured size/parse comparison.
    */
   @GetMapping(value = "/{jobId}/arrow",
       produces = "application/vnd.apache.arrow.stream")
   public ResponseEntity<StreamingResponseBody> arrow(
-      @PathVariable String jobId) {
+      @PathVariable String jobId,
+      @RequestParam(required = false) String compress) {
     if (!jobs.exists(jobId)) {
       return ResponseEntity.notFound().build();
     }
-    Path file = jobs.arrowFile(jobId);
+    boolean compressLz4;
+    if (compress == null) {
+      compressLz4 = jobs.arrowCompressDefault();
+    } else if (compress.equalsIgnoreCase("lz4")) {
+      compressLz4 = true;
+    } else if (compress.equalsIgnoreCase("none")) {
+      compressLz4 = false;
+    } else {
+      return ResponseEntity.badRequest().build();
+    }
+    Path file = jobs.arrowFile(jobId, compressLz4);
     if (file == null) {
       return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
@@ -97,6 +112,8 @@ public class QueryController {
             "attachment; filename=\"extract-" + jobId + ".arrow\"")
         .header("X-Row-Count", String.valueOf(view.rows()))
         .header("X-Cached", String.valueOf(view.cached()))
+        .header("X-Arrow-Compression", compressLz4 ? "lz4" : "none")
+        .header("X-Arrow-Batch-Size", String.valueOf(jobs.arrowBatchSize()))
         .body(body);
   }
 }

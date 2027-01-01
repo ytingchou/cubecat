@@ -142,3 +142,16 @@ group lookup table, lazy kernel state arrays, null filter mask,
 CSV unquoted-line fast path, builder single-offset push.
 WASM kernel prototype: see docs/language-evaluation.md (1.56x kernel,
 slower with transfer; not adopted).
+
+## Arrow / rollup / dirty-region pass 2027-01-02 (Node, shared CPU)
+
+BFF extract shape (6,373 rows x 26 cols, docs/arrow-k8s.md):
+NDJSON 3,896,884 B / ~230-300 ms parse; NDJSON+gzip 528,867 B;
+Arrow 1,586,040 B / ~6-18 ms; Arrow+LZ4_FRAME 442,992 B / ~17-21 ms.
+Multi-batch conversion (16 batches, 101,968 rows): 175.6 ms typed-array
+path vs 2,690.8 ms builder fallback.
+Rollup cache: 200k-row pivot 15.9 ms vs rollup get 0.09 ms (memory
+layer; OPFS hit adds file read, unmeasured in Node).
+Canvas dirty diff: 81x13 result diff 0.023 ms median; one changed
+cell = 4 changed cells in tight rects (cell + totals), repaint
+clips to those rects instead of the viewport.

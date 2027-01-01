@@ -36,8 +36,10 @@ curl -s localhost:8080/api/queries/<jobId>
 curl -s localhost:8080/api/queries/<jobId>/result | head -2
 
 # Download the same extract as an Arrow IPC stream
-# (dictionary-encoded dimensions, Decimal128 NUMBER(20)/(20,6))
+# (dictionary-encoded dimensions, Decimal128 NUMBER(20)/(20,6),
+#  LZ4_FRAME compression by default; ?compress=none to disable)
 curl -s localhost:8080/api/queries/<jobId>/arrow -o extract.arrow
+curl -s "localhost:8080/api/queries/<jobId>/arrow?compress=none" -o extract-plain.arrow
 ```
 
 Compare both formats (bytes, Node parse time, exact-total check)
@@ -63,8 +65,11 @@ does not re-run.
   `BigDecimal` and are serialized as JSON **strings**, never
   `doubleValue()`. CubeCat parses them exactly via `fieldTypes`.
 - **Arrow output** (`/{jobId}/arrow`): dictionary-encoded text
-  dimensions, Decimal128 decimals, 8,192-row batches written by
-  `ArrowExtractWriter`. Dictionaries are collected during the JDBC
+  dimensions, Decimal128 decimals, 65,536-row batches
+  (`cubecat.arrow.batch-size`) with LZ4_FRAME IPC compression by
+  default (`cubecat.arrow.compression`, per-request
+  `?compress=lz4|none`; the other variant is written lazily and
+  cached) written by `ArrowExtractWriter`. Dictionaries are collected during the JDBC
   pass and Arrow is written in a second pass over the local result
   file (dictionary encoding needs complete dictionaries before the
   first batch). Needs `--add-opens=java.base/java.nio=ALL-UNNAMED`

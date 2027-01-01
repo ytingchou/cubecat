@@ -9,7 +9,7 @@
  * frontend parse time in Node, and verifies both pivot to the
  * same exact PRICE total. Node numbers, not Chrome.
  */
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { pivot, tableFromJsonStream } from "../../packages/core/dist/index.js";
 import { fromArrowIPC } from "../../packages/arrow/dist/index.js";
 
@@ -34,11 +34,16 @@ const ndjson = new Uint8Array(
   await (await fetch(`${base}/api/queries/${jobId}/result`)).arrayBuffer(),
 );
 const arrow = new Uint8Array(
-  await (await fetch(`${base}/api/queries/${jobId}/arrow`)).arrayBuffer(),
+  await (await fetch(`${base}/api/queries/${jobId}/arrow?compress=none`)).arrayBuffer(),
 );
+const arrowLz4 = new Uint8Array(
+  await (await fetch(`${base}/api/queries/${jobId}/arrow?compress=lz4`)).arrayBuffer(),
+);
+const ndjsonGzip = gzipSync(ndjson);
 console.log(`NDJSON bytes:      ${ndjson.length.toLocaleString()}`);
-console.log(`NDJSON gzip bytes: ${gzipSync(ndjson).length.toLocaleString()}`);
+console.log(`NDJSON gzip bytes: ${ndjsonGzip.length.toLocaleString()}`);
 console.log(`Arrow bytes:       ${arrow.length.toLocaleString()}`);
+console.log(`Arrow+LZ4 bytes:   ${arrowLz4.length.toLocaleString()}`);
 
 const spec = {
   version: 1,
@@ -65,26 +70,37 @@ async function* chunks(bytes) {
   yield bytes;
 }
 
-let t0 = performance.now();
-const ndjsonTable = await tableFromJsonStream(chunks(ndjson), {
-  fieldTypes: decimalFields,
-});
-const ndjsonParseMs = performance.now() - t0;
+const median = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+async function measure(label, parse) {
+  const times = [];
+  let table;
+  for (let i = 0; i < 5; i++) {
+    const t0 = performance.now();
+    table = await parse();
+    times.push(performance.now() - t0);
+  }
+  console.log(`${label} parse: ${median(times).toFixed(1)} ms median of 5 (${table.rowCount} rows)`);
+  return table;
+}
 
-t0 = performance.now();
-const arrowTable = await fromArrowIPC(chunks(arrow));
-const arrowParseMs = performance.now() - t0;
-
-console.log(`NDJSON parse: ${ndjsonParseMs.toFixed(1)} ms (${ndjsonTable.rowCount} rows)`);
-console.log(`Arrow parse:  ${arrowParseMs.toFixed(1)} ms (${arrowTable.rowCount} rows)`);
+const ndjsonTable = await measure("NDJSON", () =>
+  tableFromJsonStream(chunks(ndjson), { fieldTypes: decimalFields }),
+);
+await measure("NDJSON+gzip", () =>
+  tableFromJsonStream(chunks(gunzipSync(ndjsonGzip)), { fieldTypes: decimalFields }),
+);
+const arrowTable = await measure("Arrow", () => fromArrowIPC(chunks(arrow)));
+const arrowLz4Table = await measure("Arrow+LZ4", () => fromArrowIPC(chunks(arrowLz4)));
 
 const ndjsonResult = pivot(ndjsonTable, spec);
 const arrowResult = pivot(arrowTable, spec);
+const arrowLz4Result = pivot(arrowLz4Table, spec);
 const grand = (r) =>
   r.exactText?.[(r.rowCount - 1) * r.columnCount + (r.columnCount - 1)];
 console.log(`NDJSON exact PRICE grand total: ${grand(ndjsonResult)}`);
 console.log(`Arrow  exact PRICE grand total: ${grand(arrowResult)}`);
-if (grand(ndjsonResult) !== grand(arrowResult)) {
+console.log(`Arrow+LZ4 exact PRICE grand total: ${grand(arrowLz4Result)}`);
+if (grand(ndjsonResult) !== grand(arrowResult) || grand(ndjsonResult) !== grand(arrowLz4Result)) {
   throw new Error("exact totals differ between NDJSON and Arrow");
 }
 console.log("exact totals match");

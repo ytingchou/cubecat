@@ -15,6 +15,7 @@ import {
   rowHeaderLevels,
 } from "./header.js";
 import { computeColumnRanges, kpiIcon } from "./conditional.js";
+import { diffPivotResults } from "./dirtyRegion.js";
 
 export interface CanvasPivotGridProps
   extends Omit<PivotGridProps, "conditionalFormat"> {
@@ -89,6 +90,18 @@ export function CanvasPivotGrid({
     column: number;
     draft: string;
   } | null>(null);
+  // Last painted frame, for dirty-region repaint: when only cell
+  // values changed and scroll/selection/layout are identical, clip
+  // to the changed-cell bounding box instead of repainting all.
+  const lastPaintRef = useRef<{
+    result: PivotResult;
+    scrollTop: number;
+    scrollLeft: number;
+    selectionKey: string;
+    layoutKey: string;
+    canvasWidth: number;
+    canvasHeight: number;
+  } | null>(null);
 
   const formatter = useMemo(
     () => numberFormat ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
@@ -121,17 +134,48 @@ export function CanvasPivotGrid({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(viewportWidth * dpr);
-    canvas.height = Math.round(height * dpr);
+    const canvasWidth = Math.round(viewportWidth * dpr);
+    const canvasHeight = Math.round(height * dpr);
+    const { top: scrollTop, left: scrollLeft } = scroll;
+    const selectionKey = `${selection.row},${selection.column},${selection.anchorRow},${selection.anchorColumn}`;
+    const layoutKey = [
+      viewportWidth, height, rowHeight, columnWidth, rowHeaderWidth,
+      conditionalFormat ?? "", JSON.stringify(theme),
+    ].join("|");
+    const last = lastPaintRef.current;
+    const dirty =
+      last &&
+      last.canvasWidth === canvasWidth &&
+      last.canvasHeight === canvasHeight &&
+      last.scrollTop === scrollTop &&
+      last.scrollLeft === scrollLeft &&
+      last.selectionKey === selectionKey &&
+      last.layoutKey === layoutKey &&
+      last.result !== result
+        ? diffPivotResults(last.result, result)
+        : null;
+    const partial = dirty !== null && !dirty.full;
+    if (partial && dirty.changedCells === 0) {
+      lastPaintRef.current = {
+        result, scrollTop, scrollLeft, selectionKey, layoutKey,
+        canvasWidth, canvasHeight,
+      };
+      return; // nothing visible changed
+    }
+    // Resizing a canvas clears it; only resize when dimensions move
+    // so a partial repaint can keep the untouched pixels.
+    if (canvas.width !== canvasWidth) canvas.width = canvasWidth;
+    if (canvas.height !== canvasHeight) canvas.height = canvasHeight;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.font = theme.font;
     ctx.textBaseline = "middle";
 
-    const { top: scrollTop, left: scrollLeft } = scroll;
-    ctx.fillStyle = theme.background;
-    ctx.fillRect(0, 0, viewportWidth, height);
+    if (!partial) {
+      ctx.fillStyle = theme.background;
+      ctx.fillRect(0, 0, viewportWidth, height);
+    }
 
     const firstRow = Math.max(0, Math.floor(scrollTop / rowHeight));
     const lastRow = Math.min(
@@ -146,6 +190,31 @@ export function CanvasPivotGrid({
       result.columnCount - 1,
       Math.ceil((scrollLeft + viewportWidth) / columnWidth),
     );
+    // Paint rectangles: changed-cell rects intersected with the
+    // viewport on a partial repaint, the whole viewport otherwise.
+    const paintRects = partial
+      ? dirty.rects
+          .map((rect) => ({
+            rowStart: Math.max(firstRow, rect.rowStart),
+            rowEnd: Math.min(lastRow, rect.rowEnd),
+            columnStart: Math.max(firstCol, rect.columnStart),
+            columnEnd: Math.min(lastCol, rect.columnEnd),
+          }))
+          .filter((r) => r.rowStart <= r.rowEnd && r.columnStart <= r.columnEnd)
+      : [{ rowStart: firstRow, rowEnd: lastRow, columnStart: firstCol, columnEnd: lastCol }];
+    if (partial) {
+      // Clear only the dirty rects (headers are unchanged by
+      // construction); untouched pixels stay.
+      ctx.fillStyle = theme.background;
+      for (const rect of paintRects) {
+        ctx.fillRect(
+          rowHeaderWidth + rect.columnStart * columnWidth - scrollLeft,
+          headerHeight + rect.rowStart * rowHeight - scrollTop,
+          (rect.columnEnd - rect.columnStart + 1) * columnWidth,
+          (rect.rowEnd - rect.rowStart + 1) * rowHeight,
+        );
+      }
+    }
     const selR0 = Math.min(selection.row, selection.anchorRow);
     const selR1 = Math.max(selection.row, selection.anchorRow);
     const selC0 = Math.min(selection.column, selection.anchorColumn);
@@ -162,11 +231,12 @@ export function CanvasPivotGrid({
     };
 
     // Data cells
-    for (let r = firstRow; r <= lastRow; r++) {
+    for (const paintRect of paintRects) {
+    for (let r = paintRect.rowStart; r <= paintRect.rowEnd; r++) {
       const y = headerHeight + r * rowHeight - scrollTop;
       const isTotalRow = result.rowKinds[r] === "grandTotal";
       const isSubtotalRow = result.rowKinds[r] === "subtotal";
-      for (let c = firstCol; c <= lastCol; c++) {
+      for (let c = paintRect.columnStart; c <= paintRect.columnEnd; c++) {
         const x = rowHeaderWidth + c * columnWidth - scrollLeft;
         const isTotalCol =
           result.hasRowGrandTotal &&
@@ -273,10 +343,11 @@ export function CanvasPivotGrid({
         }
       });
     }
+    }
 
     // Column headers (frozen top): merged spans per level, e.g.
     // Price spanning 202501…202612 on the first header row.
-    for (let level = 0; level < headerLevels; level++) {
+    for (let level = 0; !partial && level < headerLevels; level++) {
       for (const span of headerSpans(result, level)) {
         const x = rowHeaderWidth + span.startColumn * columnWidth - scrollLeft;
         const w = span.span * columnWidth;
@@ -302,6 +373,7 @@ export function CanvasPivotGrid({
       }
     }
     // Corner
+    if (!partial) {
     ctx.fillStyle = theme.headerBackground;
     ctx.fillRect(0, 0, rowHeaderWidth, headerHeight);
     ctx.strokeStyle = theme.border;
@@ -315,6 +387,7 @@ export function CanvasPivotGrid({
       rowHeaderWidth,
       "left",
     );
+    }
 
     // Active cell outline
     const ax = rowHeaderWidth + selection.column * columnWidth - scrollLeft;
@@ -323,6 +396,10 @@ export function CanvasPivotGrid({
     ctx.lineWidth = 2;
     ctx.strokeRect(ax + 1, ay + 1, columnWidth - 2, rowHeight - 2);
     ctx.lineWidth = 1;
+    lastPaintRef.current = {
+      result, scrollTop, scrollLeft, selectionKey, layoutKey,
+      canvasWidth, canvasHeight,
+    };
   }, [
     result, scroll, selection, viewportWidth, height, rowHeight,
     columnWidth, rowHeaderWidth, headerHeight, headerLevels, formatter, theme, columnRanges, conditionalFormat,

@@ -26,7 +26,8 @@ result cache); only the result format changes:
 POST /api/queries {params}        → {jobId}
 GET  /api/queries/{jobId}         → {status, rows, cached}
 GET  /api/queries/{jobId}/result  → NDJSON (gzip)
-GET  /api/queries/{jobId}/arrow   → Arrow IPC stream
+GET  /api/queries/{jobId}/arrow?compress=lz4|none
+                                  → Arrow IPC stream (default lz4)
      content-type: application/vnd.apache.arrow.stream
 ```
 
@@ -60,9 +61,11 @@ reads the BFF address from `BFF_BASE_URL`
 | INT | Int32 |
 | DATE | DateDay |
 
-Batches of 8,192 rows via `ArrowStreamWriter`; vectors are
-off-heap (`RootAllocator`), reused per batch, so BFF memory is
-O(batch), not O(result).
+Batches of 65,536 rows (`cubecat.arrow.batch-size`) via
+`ArrowStreamWriter`; vectors are off-heap (`RootAllocator`), reused
+per batch, so BFF memory is O(batch), not O(result). The large
+default batch keeps most extracts in a single record batch — the
+frontend's zero-copy adoption path.
 
 Dictionary caveat, honestly: dictionary-encoded columns need the
 complete dictionary before the first record batch
@@ -81,15 +84,17 @@ Operational settings:
   add it to the container entrypoint when running the jar).
 - Arrow vectors are direct (off-heap) memory: set
   `-XX:MaxDirectMemorySize` and count it in the pod memory limit,
-  not just `-Xmx`. A batch of 8,192 × ~100 columns is a few MB;
-  concurrent jobs multiply it.
-- No gzip on the Arrow endpoint: Arrow is already binary
-  columnar. (Arrow IPC supports LZ4 frame compression if the
-  network is the bottleneck; measure first.)
-- Result cache stores `.ndjson` and `.arrow` side by side keyed
-  by parameter hash; serve from PVC/object storage with a TTL and
-  show data age in the UI. Production may write only the format
-  it serves.
+  not just `-Xmx`. A batch of 65,536 × ~100 columns is tens of MB;
+  concurrent jobs multiply it. Lower `cubecat.arrow.batch-size`
+  if pod memory is tight — the frontend handles multi-batch.
+- Compression is Arrow IPC LZ4_FRAME by default
+  (`cubecat.arrow.compression: lz4`, per-request
+  `?compress=lz4|none`), via `arrow-compression`'s
+  `CommonsCompressionFactory`. No gzip layer on top.
+- Result cache stores `.ndjson` plus `.arrow` / `.arrow.lz4`
+  variants keyed by parameter hash; the non-default variant is
+  written lazily on first request. Serve from PVC/object storage
+  with a TTL and show data age in the UI.
 
 ## Ingress
 
@@ -113,38 +118,57 @@ const table = await fromArrowIPC(response.body!);
 const result = pivot(table, spec);
 ```
 
-`fromArrowIPC` adopts dictionary/numeric buffers zero-copy when
-the table is single-batch with no nulls; multi-batch streams
-(the BFF writes 8,192-row batches) fall back to builder
-conversion, with Decimal128 columns declared as CubeCat decimals
-so `NUMBER(20,6)` sums stay exact (`exactText`).
+`fromArrowIPC` adopts single-batch dictionary/numeric buffers
+zero-copy. Multi-batch streams stay on typed arrays: dictionary
+columns unify dictionaries across batches and remap codes,
+Float64/Int32/Decimal128/Int64/Date/Bool columns concatenate or
+word-shuffle buffers — no per-row objects and no decimal string
+round-trip, so `NUMBER(20,6)` sums stay exact (`exactText`).
+LZ4_FRAME streams decode out of the box: apache-arrow JS ships the
+compression registry but no codec, so `@cubecat/arrow` registers a
+checksum-verified LZ4 frame decoder unless the host already has one.
 
 ## Measured comparison (2027-01-02, Node, local H2 demo)
 
 Region=North extract, 6,373 rows × 26 columns, via
-`examples/spring-boot/arrow-compare.mjs`:
+`examples/spring-boot/arrow-compare.mjs`. Parse = median of 5,
+two runs on a shared CPU (absolute ms ±30%, ratios are the signal):
 
 | | bytes | frontend parse |
 | --- | ---: | ---: |
-| NDJSON | 3,896,884 | ~162 ms |
-| NDJSON + gzip | 528,867 | (gunzip + above) |
-| Arrow IPC stream | 1,586,040 | ~163 ms |
+| NDJSON | 3,896,884 | ~230–300 ms |
+| NDJSON + gzip | 528,867 | ~240–250 ms (incl. gunzip) |
+| Arrow IPC stream | 1,586,040 | ~6–18 ms |
+| Arrow IPC + LZ4_FRAME | **442,992** | ~17–21 ms |
 
-Exact `PRICE` grand total identical in both formats
-(117,206,480.441562). Honest reading: at this shape Arrow is
-**larger than gzipped NDJSON** (Int32 dictionary codes +
-Decimal128 at 16 bytes/value, uncompressed) and parse time is
-**at parity**, because the multi-batch fallback converts row by
-row. Arrow's wins here are typed/exact transport and no JSON
-string escaping; size/parse wins need LZ4 frame compression
-and/or single-batch zero-copy adoption (larger BFF batches) —
-measure with your real column mix before choosing. The
-300 MB-class win remains avoiding JSON parse of the full
-payload in the browser main thread (Worker + streaming either
-way).
+Exact `PRICE` grand total identical in all formats
+(117,206,480.441562).
+
+What changed since the first measurement (Arrow 1,586,040 bytes /
+~163 ms, larger than gzipped NDJSON and parse at parity):
+
+- **LZ4_FRAME** makes Arrow the smallest payload: 442,992 bytes,
+  16% under NDJSON+gzip, at ~10 ms extra decode over plain Arrow.
+- **Typed-array conversion for every BFF column type** (dictionary
+  unification, Decimal128 word-shuffle, Int64/Date/Bool paths)
+  removed the row-by-row builder fallback that a single
+  unsupported column used to trigger for the whole table. Arrow
+  parse dropped from ~163 ms to ~6–18 ms — an order of magnitude
+  under NDJSON parse on the same shape.
+- **65,536-row batches** (was 8,192) keep this extract in one
+  record batch. When batches do split, the multi-batch path
+  measured 175.6 ms vs 2,690.8 ms for builder conversion on a
+  synthetic 16-batch × 6,373-row table (101,968 rows, Node).
+
+Honest reading: plain Arrow is still larger than gzipped NDJSON —
+ship LZ4. Parse-wise Arrow now wins decisively because conversion
+is memcpy-shaped, not per-cell. The 300 MB-class win remains
+avoiding JSON parse of the full payload in the browser main thread
+(Worker + streaming either way).
 
 ## Not verified here
 
-Real Oracle (ojdbc type mapping), a real k8s ingress, and
-browser Worker fetch of the Arrow endpoint. The example runs on
-H2 simulating Oracle types; the numbers above are local.
+Real Oracle (ojdbc type mapping), a real k8s ingress, browser
+Worker fetch of the Arrow endpoint, and OPFS rollup persistence in
+real Chrome. The example runs on H2 simulating Oracle types; the
+numbers above are local Node, not Chrome.

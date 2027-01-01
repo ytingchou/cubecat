@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Arrow wins completed: BFF LZ4_FRAME IPC compression
+  (`?compress=lz4|none`, default lz4, lazy variant cache),
+  65,536-row batches (`cubecat.arrow.batch-size`); frontend
+  registers a checksum-verified LZ4 frame decoder (apache-arrow JS
+  ships none) and converts multi-batch dictionary/numeric/
+  Decimal128/Int64/Date/Bool columns on typed arrays instead of
+  falling back to per-row builder. Measured: Arrow+LZ4 442,992 B
+  (under NDJSON+gzip 528,867 B), parse ~17-21 ms vs NDJSON
+  ~230-300 ms on the 6,373x26 BFF shape (docs/arrow-k8s.md).
+- Rollup cache (`RollupCache`): aggregated results persisted by
+  (dataVersion, spec) in OPFS with memory LRU fallback, TTL option,
+  payload spec/version verification; new data version invalidates.
+- Canvas dirty-region repaint: value-only result changes repaint
+  changed-cell rects only; structural changes repaint fully.
+
 - Refactor: pivot.ts split into kernel/groups/post/showAs/expr;
   engine shares show-as + expression code with kernel (also fixes
   engine percentOfParent/index); header model single-sourced in

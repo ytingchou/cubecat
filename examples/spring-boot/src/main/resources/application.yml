@@ -32,6 +32,14 @@ cubecat:
     timeout-seconds: 300
     fetch-size: 1000
     cache-dir: ${java.io.tmpdir}/cubecat-extract-cache
+  arrow:
+    # Rows per Arrow record batch. 65536 keeps most extracts in one
+    # batch so the frontend adopts buffers without concatenation;
+    # BFF off-heap memory is O(batchSize x columns).
+    batch-size: 65536
+    # Default IPC compression for /arrow: lz4 | none.
+    # Per-request override: /arrow?compress=lz4|none
+    compression: lz4
     executor:
       core-size: 2
       max-size: 4
