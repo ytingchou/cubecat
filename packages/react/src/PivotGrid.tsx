@@ -16,6 +16,8 @@ export interface PivotGridProps {
   columnWidth?: number;
   rowHeaderWidth?: number;
   locale?: string;
+  /** Custom number format (e.g. percent for show-as). */
+  numberFormat?: Intl.NumberFormat;
   /** Called on double-click a data cell — wire to drill-through. */
   onDrillThrough?: (row: number, column: number) => void;
   /**
@@ -50,6 +52,7 @@ export function PivotGrid({
   columnWidth = 128,
   rowHeaderWidth = 220,
   locale,
+  numberFormat,
   onDrillThrough,
   onCellEdit,
 }: PivotGridProps) {
@@ -64,8 +67,8 @@ export function PivotGrid({
   });
 
   const formatter = useMemo(
-    () => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
-    [locale],
+    () => numberFormat ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
+    [locale, numberFormat],
   );
 
   const headerLevels = headerLevelCount(result);

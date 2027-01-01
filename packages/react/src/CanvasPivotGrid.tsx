@@ -56,6 +56,7 @@ export function CanvasPivotGrid({
   columnWidth = 128,
   rowHeaderWidth = 220,
   locale,
+  numberFormat,
   onDrillThrough,
   onCellEdit,
   theme: themeOverrides,
@@ -78,8 +79,8 @@ export function CanvasPivotGrid({
   } | null>(null);
 
   const formatter = useMemo(
-    () => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
-    [locale],
+    () => numberFormat ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
+    [locale, numberFormat],
   );
   const headerLevels = headerLevelCount(result);
   const headerHeight = rowHeight * headerLevels;

@@ -102,6 +102,13 @@ estimate), ~100 ms pivot, exact decimal totals. Oracle decimals are
 stored as scaled decimal128 and summed with BigInt — Float64 never
 touches money.
 
+## Demo gallery
+
+`examples/nextjs` → `/demos`: complex Excel workbook (live formulas:
+VLOOKUP, SUMIFS, INDEX+MATCH, nested IF; formula bar, conditional
+formatting, validation dropdowns), DCF financial model, inventory
+management, and an advanced pivot grid (designer, show-as %, Top N).
+
 ## Packages
 
 - `@cubecat/core` — columnar table, pivot kernel, validation, worker. Zero deps, SSR-safe.

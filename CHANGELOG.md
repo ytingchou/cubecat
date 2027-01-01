@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Demo gallery (`examples/nextjs/app/demos`): complex Excel sheet with a
+  live formula engine (SUM/IF/VLOOKUP/INDEX+MATCH/SUMIFS/COUNTIFS,
+  formula bar, conditional formatting, data-validation dropdowns), DCF
+  financial model, inventory management with reorder logic and data
+  bars, and an advanced pivot demo (50k rows, designer, show-as, Top N).
+- PivotGrid/CanvasPivotGrid accept a custom `numberFormat`.
+
 ## 0.3.0 — 2027-01-01
 
 - Oracle NUMBER(p,s) exact decimals: decimal128 scaled storage with
