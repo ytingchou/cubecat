@@ -31,3 +31,14 @@ describe("streaming JSON ingest", () => {
     expect(table.fieldNames).toEqual(["A"]);
   });
 });
+
+describe("NDJSON ingest", () => {
+  it("parses newline-delimited rows", async () => {
+    async function* chunks() {
+      yield '{"A":1,"B":"x"}\n{"A":2,';
+      yield '"B":"y"}\n';
+    }
+    const table = await tableFromJsonStream(chunks());
+    expect(table.rowCount).toBe(2);
+  });
+});

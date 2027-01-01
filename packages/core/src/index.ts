@@ -29,3 +29,6 @@ export { parseDecimal, formatDecimal, decimalToNumber, type DecimalType, type Fi
 export type { TableBuilderOptions } from "./builder.js";
 export { tableFromJsonStream, tableFromJsonResponse, type JsonStreamOptions } from "./json.js";
 export { exportCsv, exportTsv } from "./export.js";
+export { PivotEngine } from "./engine.js";
+export { exportXlsx } from "./xlsx.js";
+export { drillThrough } from "./drill.js";

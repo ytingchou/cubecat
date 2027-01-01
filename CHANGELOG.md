@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.5.0 — 2027-01-01 (real-stack validation + M4)
+
+- Spring Boot example backend (`examples/spring-boot`): async query
+  jobs, NDJSON streaming, parameter-hash result cache, gzip,
+  BigDecimal-as-string; H2 simulates Oracle, verified end to end.
+- Frontend async-job demo (`/async-job`): submit → poll → stream →
+  OPFS cache keyed by parameter hash.
+- `PivotEngine`: incremental recomputation — showAs/sort/TopN/
+  subtotal/collapse/calculated changes reuse the aggregation.
+- `WorkerCanvasPivotGrid`: OffscreenCanvas painting in a Worker.
+- `PivotFilterBar` filter UI; `drillThrough` detail rows;
+  zero-dependency `.xlsx` export; NDJSON ingest.
+- npm publish metadata ready (dry-run verified for all packages).
+
 ## 0.4.0 — 2027-01-01 (M3 pivot features)
 
 - Subtotal rows per first-dimension group (top/bottom) with

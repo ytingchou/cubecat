@@ -65,8 +65,10 @@ class RowExtractor {
         continue;
       }
       if (!this.started) {
-        if (ch === "[") this.started = true;
-        continue;
+        // JSON array "[{...}]" or NDJSON "{...}\n{...}".
+        if (ch === "[") { this.started = true; continue; }
+        if (ch === "{") this.started = true;
+        else continue;
       }
       if (ch === "{") {
         if (this.depth === 0) this.objectStart = i;

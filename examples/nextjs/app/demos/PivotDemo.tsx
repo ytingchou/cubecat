@@ -2,13 +2,16 @@
 
 import { useMemo, useState } from "react";
 import {
+  PivotEngine,
   TableBuilder,
+  drillThrough,
   exportCsv,
-  pivot,
+  exportXlsx,
+  type FilterSpec,
   type PivotSpec,
   type ShowAs,
 } from "@cubecat/core";
-import { CanvasPivotGrid, PivotDesigner } from "@cubecat/next";
+import { CanvasPivotGrid, PivotDesigner, PivotFilterBar } from "@cubecat/next";
 import "@cubecat/react/styles.css";
 
 /** Advanced pivot demo: 50k sales rows, designer, show-as, Top N. */
@@ -58,6 +61,9 @@ export function PivotDemo() {
   const [subtotals, setSubtotals] = useState(true);
   const [margin, setMargin] = useState(true);
   const [conditional, setConditional] = useState<"dataBar" | "colorScale" | "none">("dataBar");
+  const [filters, setFilters] = useState<FilterSpec[]>([]);
+  const [drill, setDrill] = useState<{ title: string; total: number; rows: Array<Record<string, unknown>> } | null>(null);
+  const engine = useMemo(() => new PivotEngine(table), [table]);
 
   const effectiveSpec: PivotSpec = {
     ...spec,
@@ -67,11 +73,12 @@ export function PivotDemo() {
     ...(margin
       ? { calculatedFields: [{ name: "Margin %", expression: "Profit / Sales" }] }
       : {}),
+    ...(filters.length ? { filters } : {}),
   };
   const result = useMemo(
-    () => pivot(table, effectiveSpec),
+    () => engine.pivot(effectiveSpec),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [table, JSON.stringify(effectiveSpec)],
+    [engine, JSON.stringify(effectiveSpec)],
   );
 
   return (
@@ -144,7 +151,28 @@ export function PivotDemo() {
         >
           Export CSV
         </button>
+        <button
+          onClick={() => {
+            const blob = new Blob([exportXlsx(result) as BlobPart], {
+              type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "cubecat-pivot.xlsx";
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+        >
+          Export XLSX
+        </button>
+        <span style={{ color: "#64748b" }}>
+          engine: {engine.stats.fullComputes} full computes,{" "}
+          {engine.stats.cacheHits} cache hits · double-click a cell to drill through
+        </span>
       </div>
+      <PivotFilterBar fields={table.describe()} filters={filters} onChange={setFilters} />
+      <div style={{ height: 12 }} />
       <PivotDesigner fields={table.describe()} spec={spec} onChange={setSpec} />
       <div style={{ height: 12 }} />
       <CanvasPivotGrid
@@ -153,12 +181,60 @@ export function PivotDemo() {
         columnWidth={130}
         rowHeaderWidth={280}
         conditionalFormat={conditional === "none" ? undefined : conditional}
+        onDrillThrough={(row, column) => {
+          const rowKey = result.rowKeys[row] ?? [];
+          const detail = drillThrough(table, effectiveSpec, rowKey, [], 20);
+          setDrill({
+            title: rowKey.filter(Boolean).join(" / "),
+            total: detail.total,
+            rows: detail.rows as Array<Record<string, unknown>>,
+          });
+          void column;
+        }}
         numberFormat={
           showAs.startsWith("percent")
             ? new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 })
             : undefined
         }
       />
+      {drill && (
+        <div
+          style={{
+            position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)",
+            display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50,
+          }}
+          onClick={() => setDrill(null)}
+        >
+          <div
+            style={{ background: "#fff", borderRadius: 12, padding: 20, maxWidth: 900, maxHeight: "80vh", overflow: "auto" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ marginTop: 0 }}>
+              Drill-through: {drill.title} — {drill.total.toLocaleString()} source rows
+            </h3>
+            <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr>
+                  {Object.keys(drill.rows[0] ?? {}).map((key) => (
+                    <th key={key} style={{ borderBottom: "2px solid #cbd5e1", padding: "4px 10px", textAlign: "left" }}>{key}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {drill.rows.map((row, i) => (
+                  <tr key={i}>
+                    {Object.values(row).map((value, j) => (
+                      <td key={j} style={{ borderBottom: "1px solid #e2e8f0", padding: "4px 10px" }}>{String(value ?? "")}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p style={{ color: "#64748b" }}>Showing first {drill.rows.length} of {drill.total.toLocaleString()}.</p>
+            <button onClick={() => setDrill(null)}>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -31,8 +31,18 @@
   "scripts": {
     "build": "tsc -b ."
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css"
+  ],
   "type": "module",
   "types": "./dist/index.d.ts",
-  "version": "0.4.0"
+  "version": "0.5.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ytingchou/cubecat.git"
+  },
+  "homepage": "https://github.com/ytingchou/cubecat"
 }

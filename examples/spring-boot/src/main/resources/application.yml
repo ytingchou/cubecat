@@ -1,0 +1,38 @@
+server:
+  port: 8080
+  compression:
+    enabled: true
+    mime-types: application/json,application/x-ndjson
+    min-response-size: 1024
+
+spring:
+  datasource:
+    # Demo: H2 in-memory simulating Oracle.
+    # Real Oracle example:
+    # url: jdbc:oracle:thin:@//db-host:1521/ORCLPDB1
+    # username: ${ORACLE_USER}
+    # password: ${ORACLE_PASSWORD}
+    # driver-class-name: oracle.jdbc.OracleDriver
+    url: jdbc:h2:mem:cubecat;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+    hikari:
+      # Size for concurrent extract jobs, not users: a 4-minute query
+      # holds one connection the whole time.
+      maximum-pool-size: 5
+      connection-timeout: 30000
+
+cubecat:
+  demo:
+    # Simulated ORDER_LINES rows generated at startup.
+    rows: 50000
+  query:
+    # Statement timeout must exceed the ~4-minute worst case.
+    timeout-seconds: 300
+    fetch-size: 1000
+    cache-dir: ${java.io.tmpdir}/cubecat-extract-cache
+    executor:
+      core-size: 2
+      max-size: 4
+      queue-capacity: 20

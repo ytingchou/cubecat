@@ -1,0 +1,230 @@
+package io.cubecat.example;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.BufferedWriter;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+/**
+ * Async extract jobs.
+ *
+ * A complex Oracle query can take ~4 minutes, so it never runs inside
+ * an HTTP request: submit returns a job id, a bounded executor runs
+ * the SQL, the JDBC cursor streams into an NDJSON result file, and
+ * identical parameters hit the result cache instead of re-running.
+ */
+@Service
+public class QueryJobService {
+  private static final Logger log = LoggerFactory.getLogger(QueryJobService.class);
+
+  /**
+   * Representative complex extract: CTE + join back to a per-region
+   * aggregate. Every parameter is bound, never concatenated.
+   * In production this is the real CTE+join SQL.
+   */
+  static final String EXTRACT_SQL = """
+      WITH filtered AS (
+        SELECT * FROM ORDER_LINES
+        WHERE TXN_MONTH BETWEEN ? AND ?
+          AND (? IS NULL OR REGION = ?)
+          AND (? IS NULL OR CHANNEL = ?)
+          AND (? IS NULL OR PRODUCT_LINE = ?)
+          AND QTY >= ?
+      ),
+      region_totals AS (
+        SELECT REGION, SUM(PRICE) AS REGION_TOTAL_PRICE, COUNT(*) AS REGION_ROWS
+        FROM filtered
+        GROUP BY REGION
+      )
+      SELECT f.*, r.REGION_TOTAL_PRICE, r.REGION_ROWS
+      FROM filtered f
+      JOIN region_totals r ON r.REGION = f.REGION
+      ORDER BY f.TXN_MONTH, f.REGION, f.PRODUCT_LINE
+      """;
+
+  public enum Status { RUNNING, DONE, FAILED }
+
+  public record JobView(String jobId, Status status, long rows,
+                        long elapsedMs, boolean cached, String error) {}
+
+  private static final class Job {
+    final String id;
+    final long startedAt = System.currentTimeMillis();
+    volatile Status status = Status.RUNNING;
+    volatile long rows;
+    volatile long elapsedMs;
+    volatile boolean cached;
+    volatile String error;
+    volatile Path resultFile;
+
+    Job(String id) { this.id = id; }
+
+    JobView view() {
+      long elapsed = status == Status.RUNNING
+          ? System.currentTimeMillis() - startedAt
+          : elapsedMs;
+      return new JobView(id, status, rows, elapsed, cached, error);
+    }
+  }
+
+  private record CachedResult(Path file, long rows) {}
+
+  private final DataSource dataSource;
+  private final Executor executor;
+  private final ObjectMapper mapper = new ObjectMapper();
+  private final Map<String, Job> jobs = new ConcurrentHashMap<>();
+  private final Map<String, CachedResult> cache = new ConcurrentHashMap<>();
+  private final Path cacheDir;
+  private final int timeoutSeconds;
+  private final int fetchSize;
+
+  public QueryJobService(
+      DataSource dataSource,
+      @Qualifier("queryExecutor") Executor executor,
+      @Value("${cubecat.query.cache-dir}") String cacheDir,
+      @Value("${cubecat.query.timeout-seconds:300}") int timeoutSeconds,
+      @Value("${cubecat.query.fetch-size:1000}") int fetchSize) throws Exception {
+    this.dataSource = dataSource;
+    this.executor = executor;
+    this.cacheDir = Path.of(cacheDir);
+    this.timeoutSeconds = timeoutSeconds;
+    this.fetchSize = fetchSize;
+    Files.createDirectories(this.cacheDir);
+  }
+
+  public JobView submit(QueryParams params) {
+    QueryParams normalized = params.normalized();
+    String hash = sha256(normalized.canonical());
+    Job job = new Job(UUID.randomUUID().toString());
+    jobs.put(job.id, job);
+
+    CachedResult cached = cache.get(hash);
+    if (cached != null && Files.exists(cached.file())) {
+      job.status = Status.DONE;
+      job.cached = true;
+      job.rows = cached.rows();
+      job.elapsedMs = 0;
+      job.resultFile = cached.file();
+      log.info("Job {} cache hit ({} rows)", job.id, cached.rows());
+      return job.view();
+    }
+
+    executor.execute(() -> run(job, normalized, hash));
+    return job.view();
+  }
+
+  public JobView status(String jobId) {
+    Job job = jobs.get(jobId);
+    return job == null ? null : job.view();
+  }
+
+  /** Result file for a DONE job, or null if unknown/not finished. */
+  public Path resultFile(String jobId) {
+    Job job = jobs.get(jobId);
+    return job != null && job.status == Status.DONE ? job.resultFile : null;
+  }
+
+  public boolean exists(String jobId) {
+    return jobs.containsKey(jobId);
+  }
+
+  private void run(Job job, QueryParams params, String hash) {
+    Path tmp = cacheDir.resolve("extract-" + job.id + ".tmp");
+    try {
+      long rows = executeExtract(params, tmp);
+      Path target = cacheDir.resolve(hash + ".ndjson");
+      Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+      cache.put(hash, new CachedResult(target, rows));
+      job.rows = rows;
+      job.resultFile = target;
+      job.elapsedMs = System.currentTimeMillis() - job.startedAt;
+      job.status = Status.DONE;
+      log.info("Job {} done: {} rows in {} ms", job.id, rows, job.elapsedMs);
+    } catch (Exception e) {
+      job.error = e.getMessage();
+      job.elapsedMs = System.currentTimeMillis() - job.startedAt;
+      job.status = Status.FAILED;
+      log.error("Job {} failed", job.id, e);
+      try { Files.deleteIfExists(tmp); } catch (Exception ignored) {}
+    }
+  }
+
+  /** Stream the JDBC cursor into an NDJSON file; O(fetchSize) heap. */
+  private long executeExtract(QueryParams params, Path tmp) throws Exception {
+    long rows = 0;
+    try (Connection conn = dataSource.getConnection();
+         PreparedStatement ps = conn.prepareStatement(EXTRACT_SQL)) {
+      ps.setFetchSize(fetchSize);
+      ps.setQueryTimeout(timeoutSeconds);
+      int i = 1;
+      ps.setString(i++, params.monthFrom());
+      ps.setString(i++, params.monthTo());
+      ps.setString(i++, params.region());
+      ps.setString(i++, params.region());
+      ps.setString(i++, params.channel());
+      ps.setString(i++, params.channel());
+      ps.setString(i++, params.productLine());
+      ps.setString(i++, params.productLine());
+      ps.setInt(i, params.minQty());
+
+      try (ResultSet rs = ps.executeQuery();
+           BufferedWriter writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+        ResultSetMetaData meta = rs.getMetaData();
+        int columns = meta.getColumnCount();
+        String[] names = new String[columns];
+        for (int c = 1; c <= columns; c++) {
+          names[c - 1] = meta.getColumnLabel(c);
+        }
+        while (rs.next()) {
+          Map<String, Object> row = new LinkedHashMap<>();
+          for (int c = 1; c <= columns; c++) {
+            Object value = rs.getObject(c);
+            // NUMBER(20)/NUMBER(20,6): BigDecimal as JSON string so
+            // precision survives; never doubleValue().
+            if (value instanceof BigDecimal decimal) {
+              row.put(names[c - 1], decimal.toPlainString());
+            } else if (value instanceof java.sql.Date date) {
+              row.put(names[c - 1], date.toLocalDate().toString());
+            } else {
+              row.put(names[c - 1], value);
+            }
+          }
+          writer.write(mapper.writeValueAsString(row));
+          writer.newLine();
+          rows++;
+        }
+      }
+    }
+    return rows;
+  }
+
+  private static String sha256(String text) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256")
+          .digest(text.getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+}

@@ -130,3 +130,6 @@ and [AGENTS.md](AGENTS.md). Roadmap and Excel/DevExpress parity matrix:
 ## License
 
 MIT
+
+
+Async-job demo: `/async-job` with the Spring Boot example in `examples/spring-boot`.

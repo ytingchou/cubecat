@@ -5,3 +5,8 @@ export {
   type PivotDesignerProps,
 } from "./PivotDesigner.js";
 export { CanvasPivotGrid, type CanvasPivotGridProps } from "./CanvasPivotGrid.js";
+export { PivotFilterBar, type PivotFilterBarProps } from "./PivotFilterBar.js";
+export {
+  WorkerCanvasPivotGrid,
+  type WorkerCanvasPivotGridProps,
+} from "./WorkerCanvasPivotGrid.js";
