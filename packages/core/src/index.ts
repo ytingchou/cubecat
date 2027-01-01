@@ -27,7 +27,13 @@ export { parseCsvStream, parseCsvText, type CsvOptions } from "./csv.js";
 export { isOpfsAvailable, saveToOpfs, openFromOpfs, listOpfsFiles, deleteFromOpfs } from "./opfs.js";
 export { parseDecimal, formatDecimal, decimalToNumber, type DecimalType, type FieldTypeOption } from "./decimal.js";
 export type { TableBuilderOptions } from "./builder.js";
-export { tableFromJsonStream, tableFromJsonResponse, type JsonStreamOptions } from "./json.js";
+export {
+  tableFromJsonStream,
+  tableFromJsonResponse,
+  tableFromJsonStream as parseJsonStream,
+  tableFromJsonStream as parseNdjsonStream,
+  type JsonStreamOptions,
+} from "./json.js";
 export { exportCsv, exportTsv } from "./export.js";
 export { PivotEngine } from "./engine.js";
 export { exportXlsx } from "./xlsx.js";

@@ -19,7 +19,7 @@ export interface PivotGridProps {
   /** Custom number format (e.g. percent for show-as). */
   numberFormat?: Intl.NumberFormat;
   /** Excel conditional formatting over data cells. */
-  conditionalFormat?: "dataBar" | "colorScale";
+  conditionalFormat?: "dataBar" | "colorScale" | "iconSet";
   /** Called on double-click a data cell — wire to drill-through. */
   onDrillThrough?: (row: number, column: number) => void;
   /**
@@ -28,7 +28,7 @@ export interface PivotGridProps {
    * edit means: write back to source rows, adjust a delta layer, or
    * reject. Return false to veto the commit.
    */
-  onCellEdit?: (row: number, column: number, value: number) => boolean | void;
+  onCellEdit?: (row: number, column: number, value: number | string) => boolean | void;
   /**
    * In-cell editor type + validation (DevExpress editor parity):
    * number (min/max), select (dropdown of numeric options), with
@@ -79,6 +79,7 @@ export function PivotGrid({
   onCellEdit,
   cellEditor,
   onSpecChange,
+  conditionalFormat,
 }: PivotGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0, width: 960 });
@@ -275,6 +276,27 @@ export function PivotGrid({
     height: rowHeight,
   });
 
+  const columnRanges = useMemo(() => {
+    if (!conditionalFormat) return null;
+    const ranges: Array<{ min: number; max: number; sorted: number[] }> = [];
+    for (let c = 0; c < result.columnCount; c++) {
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      const values: number[] = [];
+      for (let r = 0; r < result.rowCount; r++) {
+        if (result.rowKinds[r] !== "data") continue;
+        const v = cellAt(result, r, c);
+        if (Number.isNaN(v)) continue;
+        if (v < min) min = v;
+        if (v > max) max = v;
+        values.push(v);
+      }
+      values.sort((a, b) => a - b);
+      ranges.push({ min, max, sorted: values });
+    }
+    return ranges;
+  }, [result, conditionalFormat]);
+
   const rows: React.ReactNode[] = [];
   for (let r = firstRow; r <= lastRow; r++) {
     const isTotal = result.rowKinds[r] !== "data";
@@ -322,10 +344,18 @@ export function PivotGrid({
             inSelection(r, c) ? "cc-selected" : "",
             r === selection.row && c === selection.column ? "cc-active" : "",
           ].join(" ")}
-          style={cellStyle(r, c)}
+          style={{
+            ...cellStyle(r, c),
+            ...(columnRanges && !isTotal && !Number.isNaN(value)
+              ? conditionalStyle(conditionalFormat, value, columnRanges[c]!)
+              : {}),
+          }}
           onMouseDown={(e) => moveSelection(r, c, e.shiftKey)}
           onDoubleClick={() => onDrillThrough?.(r, c)}
         >
+          {columnRanges && conditionalFormat === "iconSet" && !isTotal && !Number.isNaN(value)
+            ? `${kpiIcon(value, columnRanges[c]!.sorted)} `
+            : ""}
           {result.exactText?.[r * result.columnCount + c] ?? (Number.isNaN(value) ? "" : formatter.format(value))}
         </div>,
       );
@@ -653,4 +683,27 @@ export function PivotGrid({
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function conditionalStyle(
+  format: "dataBar" | "colorScale" | "iconSet" | undefined,
+  value: number,
+  range: { min: number; max: number },
+): CSSProperties {
+  if (!format || format === "iconSet" || range.max <= range.min) return {};
+  const ratio = (value - range.min) / (range.max - range.min);
+  if (format === "dataBar") {
+    return {
+      background: `linear-gradient(to right, rgba(68,114,196,0.35) ${ratio * 100}%, transparent ${ratio * 100}%)`,
+    };
+  }
+  const hue = ratio * 120;
+  return { background: `hsl(${hue} 70% 88%)` };
+}
+
+function kpiIcon(value: number, sorted: number[]): string {
+  if (sorted.length < 3) return "●";
+  const p33 = sorted[Math.floor(sorted.length / 3)]!;
+  const p66 = sorted[Math.floor((sorted.length * 2) / 3)]!;
+  return value >= p66 ? "▲" : value >= p33 ? "●" : "▼";
 }

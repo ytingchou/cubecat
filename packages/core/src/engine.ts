@@ -40,7 +40,10 @@ export class PivotEngine {
     { base: PivotResult; subtotalBase: PivotResult | null }
   >();
 
-  constructor(private readonly table: ColumnarTable) {}
+  constructor(
+    private readonly table: ColumnarTable,
+    private readonly options: { maxEntries?: number } = {},
+  ) {}
 
   pivot(spec: PivotSpec): PivotResult {
     const started = performance.now();
@@ -58,6 +61,12 @@ export class PivotEngine {
           : null;
       entry = { base, subtotalBase };
       this.cache.set(key, entry);
+      const max = this.options.maxEntries ?? 32;
+      while (this.cache.size > max) {
+        const oldest = this.cache.keys().next().value;
+        if (oldest === undefined) break;
+        this.cache.delete(oldest);
+      }
     } else {
       this.stats.cacheHits++;
     }

@@ -114,3 +114,16 @@ Server Component just works; `@cubecat/core` itself is SSR-safe.
   `{ zeroCopy: false }` when grouping by a numeric column.
 - `fromArrowIPC(stream, options?)` — parse Arrow IPC stream/file.
 - Peer dependency: `apache-arrow >= 17`.
+
+## Contracts (frozen for 1.0)
+- `PivotResult.rowKeys` has no entry for the grand-total row;
+  `rowKinds` marks it `"grandTotal"`. Subtotal rows carry
+  `"<member> Subtotal"` in the next key slot.
+- `exactText` is present only for decimal `sum` measures with
+  `showAs: "value"`; other transforms use Float64 cells.
+- Worker loads are worker-resident: the table stays in the worker,
+  `loadCsv/loadJson/loadUrl` return rowCount, pivot runs there.
+- `valuesPosition: "rows"` puts measure names in the last row-key
+  slot; columnKeys then hold only column-dimension tuples.
+- `onCellEdit` value is `number | string` (select/date editors).
+- `PivotEngine` cache is LRU-bounded (`maxEntries`, default 32).

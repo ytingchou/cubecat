@@ -9,7 +9,9 @@ optional field). Package APIs need the fixes below before 1.0.
 - `PivotOptions` was not exported from @cubecat/core (custom
   aggregators were untypeable for consumers). Now exported.
 
-## Must decide before 1.0 (breaking if changed later)
+## Resolved 2027-01-01 (all items implemented/documented)
+
+## Original findings
 1. **conditionalFormat inconsistency**: CanvasPivotGrid accepts
    "iconSet", DOM PivotGrid does not. Either implement iconSet in
    DOM or document canvas-only. Recommendation: implement in DOM
