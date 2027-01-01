@@ -18,6 +18,8 @@ export interface PivotGridProps {
   locale?: string;
   /** Custom number format (e.g. percent for show-as). */
   numberFormat?: Intl.NumberFormat;
+  /** Excel conditional formatting over data cells. */
+  conditionalFormat?: "dataBar" | "colorScale";
   /** Called on double-click a data cell — wire to drill-through. */
   onDrillThrough?: (row: number, column: number) => void;
   /**
@@ -252,7 +254,7 @@ export function PivotGrid({
 
   const rows: React.ReactNode[] = [];
   for (let r = firstRow; r <= lastRow; r++) {
-    const isTotal = result.hasColumnGrandTotal && r === result.rowCount - 1;
+    const isTotal = result.rowKinds[r] !== "data";
     const levels = rowHeaderLevels(result, r);
     const levelWidth = rowHeaderWidth / Math.max(1, levels.length);
     levels.forEach((label, level) => {

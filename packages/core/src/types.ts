@@ -105,6 +105,34 @@ export interface PivotSpec {
    * first header row Price | Cost, second row 202501…202612 under each.
    */
   valuesPosition?: "inner" | "outer";
+  /**
+   * Subtotal row per first row-dimension group (Excel outline).
+   * "bottom" (default when true) places it after the group's rows.
+   */
+  subtotals?: boolean | "top" | "bottom";
+  /**
+   * Collapsed first-dimension groups, by member label. Their detail
+   * rows are hidden; the subtotal row remains as representative.
+   * Implies subtotals.
+   */
+  collapsedGroups?: string[];
+  /**
+   * Derived measures computed per cell from other measures:
+   * { name: "Margin %", expression: "Profit / Sales" } where names
+   * are measure aliases (quote with [brackets] if they contain spaces
+   * is not needed — aliases are matched longest-first).
+   */
+  calculatedFields?: Array<{ name: string; expression: string }>;
+  /**
+   * Virtual grouping dimensions usable in rows/columns by their `as`
+   * name: dates by month/year, numbers into fixed-size bins.
+   */
+  groups?: Array<{
+    field: string;
+    as: string;
+    kind: "date-month" | "date-year" | "number-bin";
+    binSize?: number;
+  }>;
 }
 
 export interface Diagnostic {
@@ -143,6 +171,8 @@ export interface PivotResult {
   hasRowGrandTotal: boolean;
   hasColumnGrandTotal: boolean;
   valuesPosition: "inner" | "outer";
+  /** Per-row kind for outline rendering. */
+  rowKinds: Array<"data" | "subtotal" | "grandTotal">;
   stats: {
     inputRows: number;
     filteredRows: number;

@@ -28,3 +28,4 @@ export { isOpfsAvailable, saveToOpfs, openFromOpfs, listOpfsFiles, deleteFromOpf
 export { parseDecimal, formatDecimal, decimalToNumber, type DecimalType, type FieldTypeOption } from "./decimal.js";
 export type { TableBuilderOptions } from "./builder.js";
 export { tableFromJsonStream, tableFromJsonResponse, type JsonStreamOptions } from "./json.js";
+export { exportCsv, exportTsv } from "./export.js";

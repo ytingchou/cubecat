@@ -1,5 +1,5 @@
 import { decimalToNumber, formatDecimal } from "./decimal.js";
-import { compareScalars, memberAt, type Column, type ColumnarTable } from "./table.js";
+import { ColumnarTable, compareScalars, memberAt, type Column } from "./table.js";
 import type {
   FilterSpec,
   MeasureSpec,
@@ -20,7 +20,7 @@ import { assertValidPivotSpec } from "./validate.js";
  *     transforms never need a second scan.
  *  3. Empty intersections stay NaN (Excel blank), never 0.
  */
-export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
+function pivotCore(table: ColumnarTable, spec: PivotSpec): PivotResult {
   assertValidPivotSpec(spec, table);
   const started = performance.now();
 
@@ -369,6 +369,9 @@ export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
     hasRowGrandTotal: showRowTotal,
     hasColumnGrandTotal: showColTotal,
     valuesPosition,
+    rowKinds: Array.from({ length: outRows }, (_, r) =>
+      showColTotal && r === outRows - 1 ? "grandTotal" : "data",
+    ),
     stats: {
       inputRows: table.rowCount,
       filteredRows,
@@ -619,5 +622,309 @@ export function explainPivot(
       `Aggregate ${spec.values.map((m) => `${m.agg}(${m.field})`).join(", ")} in one pass, totals included.`,
       `Apply show-as transforms, sorting${spec.topN ? `, Top ${spec.topN}` : ""}, then hand a Float64Array matrix to the renderer.`,
     ],
+  };
+}
+
+/**
+ * Public pivot: core kernel + grouping dimensions, calculated fields,
+ * subtotals and collapsed outline groups.
+ */
+export function pivot(table: ColumnarTable, spec: PivotSpec): PivotResult {
+  const started = performance.now();
+  const effectiveTable = spec.groups?.length
+    ? materializeGroups(table, spec)
+    : table;
+
+  let result = pivotCore(effectiveTable, spec);
+  if (spec.calculatedFields?.length) {
+    result = applyCalculatedFields(result, spec);
+  }
+
+  const wantSubtotals =
+    spec.subtotals !== undefined && spec.subtotals !== false ||
+    (spec.collapsedGroups?.length ?? 0) > 0;
+  if (wantSubtotals && spec.rows.length > 1) {
+    result = mergeSubtotals(effectiveTable, spec, result);
+  }
+  result.stats.computeMs = performance.now() - started;
+  return result;
+}
+
+function materializeGroups(
+  table: ColumnarTable,
+  spec: PivotSpec,
+): ColumnarTable {
+  const columns = new Map(table.columns);
+  for (const group of spec.groups ?? []) {
+    const source = table.column(group.field);
+    const labels = new Array<string | null>(table.rowCount);
+    for (let i = 0; i < table.rowCount; i++) {
+      const member = memberAt(source, i);
+      labels[i] = groupLabel(member, group);
+    }
+    // Encode via a one-column table to reuse dictionary encoding.
+    const encoded = ColumnarTable.fromColumns({ [group.as]: labels });
+    columns.set(group.as, encoded.column(group.as));
+  }
+  return ColumnarTable.fromEncodedColumns(table.rowCount, columns);
+}
+
+function groupLabel(
+  member: Scalar,
+  group: NonNullable<PivotSpec["groups"]>[number],
+): string | null {
+  if (member === null) return null;
+  if (group.kind === "number-bin") {
+    const value = Number(member);
+    if (Number.isNaN(value)) return String(member);
+    const size = group.binSize ?? 100;
+    const start = Math.floor(value / size) * size;
+    return `${start}–${start + size - 1}`;
+  }
+  const text = String(member);
+  // Accept ISO dates (2026-01-15) and Oracle month keys (202601).
+  const iso = text.match(/^(\d{4})-(\d{2})/);
+  const compact = text.match(/^(\d{4})(\d{2})/);
+  const match = iso ?? compact;
+  if (!match) return text;
+  return group.kind === "date-year" ? match[1]! : `${match[1]}-${match[2]}`;
+}
+
+/** Evaluate "Profit / Sales" style expressions over measure values. */
+function evalExpression(
+  expression: string,
+  values: Map<string, number>,
+): number {
+  const names = [...values.keys()].sort((a, b) => b.length - a.length);
+  let pos = 0;
+  const skip = () => { while (expression[pos] === " ") pos++; };
+  const parseExpr = (): number => {
+    let left = parseTerm();
+    for (;;) {
+      skip();
+      if (expression[pos] === "+") { pos++; left += parseTerm(); }
+      else if (expression[pos] === "-") { pos++; left -= parseTerm(); }
+      else return left;
+    }
+  };
+  const parseTerm = (): number => {
+    let left = parseFactor();
+    for (;;) {
+      skip();
+      if (expression[pos] === "*") { pos++; left *= parseFactor(); }
+      else if (expression[pos] === "/") {
+        pos++;
+        const divisor = parseFactor();
+        left = divisor === 0 ? Number.NaN : left / divisor;
+      } else return left;
+    }
+  };
+  const parseFactor = (): number => {
+    skip();
+    if (expression[pos] === "-") { pos++; return -parseFactor(); }
+    if (expression[pos] === "(") {
+      pos++;
+      const value = parseExpr();
+      skip();
+      if (expression[pos] === ")") pos++;
+      return value;
+    }
+    for (const name of names) {
+      if (expression.startsWith(name, pos)) {
+        pos += name.length;
+        return values.get(name)!;
+      }
+    }
+    const num = expression.slice(pos).match(/^\d+\.?\d*/);
+    if (num) {
+      pos += num[0].length;
+      return Number(num[0]);
+    }
+    throw new Error(
+      `Unknown name in calculated field expression "${expression}" at ${pos}. ` +
+        `Available measures: ${names.join(", ")}`,
+    );
+  };
+  return parseExpr();
+}
+
+function applyCalculatedFields(
+  result: PivotResult,
+  spec: PivotSpec,
+): PivotResult {
+  const calc = spec.calculatedFields!;
+  const M = result.measureNames.length;
+  const rows = result.rowCount;
+  const outer = result.valuesPosition === "outer";
+  const groups = outer
+    ? result.columnCount / M
+    : result.columnCount / M;
+  const newCols = outer
+    ? result.columnCount + calc.length * groups
+    : groups * (M + calc.length);
+  const cells = new Float64Array(rows * newCols).fill(Number.NaN);
+  const exactText = result.exactText
+    ? new Array<string | null>(rows * newCols).fill(null)
+    : undefined;
+
+  const measureValue = (r: number, g: number, m: number): number =>
+    outer
+      ? result.cells[r * result.columnCount + m * groups + g]!
+      : result.cells[r * result.columnCount + g * M + m]!;
+
+  for (let r = 0; r < rows; r++) {
+    for (let g = 0; g < groups; g++) {
+      const values = new Map<string, number>();
+      result.measureNames.forEach((name, m) =>
+        values.set(name, measureValue(r, g, m)),
+      );
+      for (let m = 0; m < M; m++) {
+        const dst = outer
+          ? m * groups + g
+          : g * (M + calc.length) + m;
+        cells[r * newCols + dst] = measureValue(r, g, m);
+        if (exactText && result.exactText) {
+          const src = outer ? m * groups + g : g * M + m;
+          exactText[r * newCols + dst] =
+            result.exactText[r * result.columnCount + src] ?? null;
+        }
+      }
+      calc.forEach((field, ci) => {
+        const dst = outer
+          ? (M + ci) * groups + g
+          : g * (M + calc.length) + M + ci;
+        cells[r * newCols + dst] = evalExpression(field.expression, values);
+      });
+    }
+  }
+
+  const columnKeys = outer
+    ? [
+        ...result.columnKeys,
+        ...calc.flatMap((field) => {
+          const perMeasure = result.columnKeys.length / M;
+          return Array.from({ length: perMeasure }, (_, i) => [
+            field.name,
+            ...result.columnKeys[i]!.slice(1),
+          ]);
+        }),
+      ]
+    : result.columnKeys;
+
+  return {
+    ...result,
+    cells,
+    ...(exactText ? { exactText } : {}),
+    columnCount: newCols,
+    columnKeys,
+    measureNames: [...result.measureNames, ...calc.map((c) => c.name)],
+  };
+}
+
+function mergeSubtotals(
+  table: ColumnarTable,
+  spec: PivotSpec,
+  base: PivotResult,
+): PivotResult {
+  const subSpec: PivotSpec = {
+    ...spec,
+    rows: [spec.rows[0]!],
+    totals: { ...spec.totals, columnGrandTotal: false },
+  };
+  delete subSpec.subtotals;
+  delete subSpec.collapsedGroups;
+  delete subSpec.topN;
+  const subtotal = pivot(table, subSpec);
+  const subByLabel = new Map<string, number>();
+  subtotal.rowKeys.forEach((key, i) =>
+    subByLabel.set(String(key[0] ?? ""), i),
+  );
+  const collapsed = new Set(spec.collapsedGroups ?? []);
+  const position = spec.subtotals === "top" ? "top" : "bottom";
+  const dataRows = base.hasColumnGrandTotal
+    ? base.rowCount - 1
+    : base.rowCount;
+
+  interface OutRow {
+    kind: "data" | "subtotal" | "grandTotal";
+    key: Scalar[];
+    source: PivotResult;
+    sourceRow: number;
+  }
+  const out: OutRow[] = [];
+  let i = 0;
+  while (i < dataRows) {
+    const label = String(base.rowKeys[i]![0] ?? "");
+    let j = i;
+    while (
+      j < dataRows &&
+      String(base.rowKeys[j]![0] ?? "") === label
+    ) j++;
+    const subRow: OutRow = {
+      kind: "subtotal",
+      key: [
+        base.rowKeys[i]![0]!,
+        `${label} Subtotal`,
+        ...Array.from(
+          { length: Math.max(0, spec.rows.length - 2) },
+          () => null,
+        ),
+      ],
+      source: subtotal,
+      sourceRow: subByLabel.get(label) ?? -1,
+    };
+    if (position === "top") out.push(subRow);
+    if (!collapsed.has(label)) {
+      for (let r = i; r < j; r++) {
+        out.push({
+          kind: "data",
+          key: base.rowKeys[r]!,
+          source: base,
+          sourceRow: r,
+        });
+      }
+    }
+    if (position === "bottom") out.push(subRow);
+    i = j;
+  }
+  if (base.hasColumnGrandTotal) {
+    out.push({
+      kind: "grandTotal",
+      key: base.rowKeys[base.rowCount - 1] ??
+        Array.from({ length: spec.rows.length }, () => null),
+      source: base,
+      sourceRow: base.rowCount - 1,
+    });
+  }
+
+  const cols = base.columnCount;
+  const cells = new Float64Array(out.length * cols);
+  const exactText = base.exactText
+    ? new Array<string | null>(out.length * cols).fill(null)
+    : undefined;
+  out.forEach((row, dst) => {
+    if (row.sourceRow < 0) return;
+    cells.set(
+      row.source.cells.subarray(
+        row.sourceRow * cols,
+        (row.sourceRow + 1) * cols,
+      ),
+      dst * cols,
+    );
+    if (exactText && row.source.exactText) {
+      for (let c = 0; c < cols; c++) {
+        exactText[dst * cols + c] =
+          row.source.exactText[row.sourceRow * cols + c] ?? null;
+      }
+    }
+  });
+
+  return {
+    ...base,
+    cells,
+    ...(exactText ? { exactText } : {}),
+    rowKeys: out.map((r) => r.key),
+    rowKinds: out.map((r) => r.kind),
+    rowCount: out.length,
   };
 }

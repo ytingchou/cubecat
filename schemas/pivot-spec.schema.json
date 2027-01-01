@@ -139,6 +139,72 @@
         "inner",
         "outer"
       ]
+    },
+    "subtotals": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "enum": [
+            "top",
+            "bottom"
+          ]
+        }
+      ]
+    },
+    "collapsedGroups": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "calculatedFields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "expression"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "field",
+          "as",
+          "kind"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "as": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "date-month",
+              "date-year",
+              "number-bin"
+            ]
+          },
+          "binSize": {
+            "type": "number"
+          }
+        }
+      }
     }
   },
   "$defs": {

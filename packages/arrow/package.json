@@ -21,11 +21,11 @@
   "main": "./dist/index.js",
   "name": "@cubecat/arrow",
   "peerDependencies": {
-    "@cubecat/core": "^0.3.0",
+    "@cubecat/core": "^0.4.0",
     "apache-arrow": ">=17"
   },
   "sideEffects": false,
   "type": "module",
   "types": "./dist/index.d.ts",
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

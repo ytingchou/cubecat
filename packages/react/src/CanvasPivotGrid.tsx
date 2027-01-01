@@ -57,6 +57,7 @@ export function CanvasPivotGrid({
   rowHeaderWidth = 220,
   locale,
   numberFormat,
+  conditionalFormat,
   onDrillThrough,
   onCellEdit,
   theme: themeOverrides,
@@ -82,6 +83,22 @@ export function CanvasPivotGrid({
     () => numberFormat ?? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
     [locale, numberFormat],
   );
+  const columnRanges = useMemo(() => {
+    if (!conditionalFormat) return null;
+    const ranges: Array<{ min: number; max: number }> = [];
+    for (let c = 0; c < result.columnCount; c++) {
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      for (let r = 0; r < result.rowCount; r++) {
+        if (result.rowKinds[r] !== "data") continue;
+        const v = result.cells[r * result.columnCount + c]!;
+        if (!Number.isNaN(v)) { min = Math.min(min, v); max = Math.max(max, v); }
+      }
+      ranges.push({ min, max });
+    }
+    return ranges;
+  }, [result, conditionalFormat]);
+
   const headerLevels = headerLevelCount(result);
   const headerHeight = rowHeight * headerLevels;
   const totalWidth = rowHeaderWidth + result.columnCount * columnWidth;
@@ -147,8 +164,8 @@ export function CanvasPivotGrid({
     // Data cells
     for (let r = firstRow; r <= lastRow; r++) {
       const y = headerHeight + r * rowHeight - scrollTop;
-      const isTotalRow =
-        result.hasColumnGrandTotal && r === result.rowCount - 1;
+      const isTotalRow = result.rowKinds[r] === "grandTotal";
+      const isSubtotalRow = result.rowKinds[r] === "subtotal";
       for (let c = firstCol; c <= lastCol; c++) {
         const x = rowHeaderWidth + c * columnWidth - scrollLeft;
         const isTotalCol =
@@ -161,9 +178,24 @@ export function CanvasPivotGrid({
         if (r >= selR0 && r <= selR1 && c >= selC0 && c <= selC1) {
           ctx.fillStyle = theme.selectedBackground;
           ctx.fillRect(x, y, columnWidth, rowHeight);
-        } else if (isTotalRow || isTotalCol) {
+        } else if (isTotalRow || isTotalCol || isSubtotalRow) {
           ctx.fillStyle = theme.totalBackground;
           ctx.fillRect(x, y, columnWidth, rowHeight);
+        } else if (columnRanges) {
+          const v = result.cells[r * result.columnCount + c]!;
+          const range = columnRanges[c]!;
+          if (!Number.isNaN(v) && range.max > range.min) {
+            const ratio = (v - range.min) / (range.max - range.min);
+            if (conditionalFormat === "dataBar") {
+              ctx.fillStyle = "rgba(37, 99, 235, 0.25)";
+              ctx.fillRect(x, y + 3, columnWidth * ratio, rowHeight - 6);
+            } else {
+              // Green (high) → yellow → red (low), Excel color scale.
+              const hue = ratio * 120;
+              ctx.fillStyle = `hsla(${hue}, 75%, 82%, 0.9)`;
+              ctx.fillRect(x, y, columnWidth, rowHeight);
+            }
+          }
         }
         ctx.strokeStyle = theme.border;
         ctx.strokeRect(x + 0.5, y + 0.5, columnWidth, rowHeight);
@@ -171,7 +203,7 @@ export function CanvasPivotGrid({
         const exact = result.exactText?.[r * result.columnCount + c];
         if (exact || !Number.isNaN(value)) {
           ctx.fillStyle = theme.text;
-          ctx.font = isTotalRow || isTotalCol ? `700 ${theme.font}` : theme.font;
+          ctx.font = isTotalRow || isTotalCol || isSubtotalRow ? `700 ${theme.font}` : theme.font;
           clipText(exact ?? formatter.format(value), x, y + rowHeight / 2, columnWidth, "right");
           ctx.font = theme.font;
         }
@@ -251,7 +283,7 @@ export function CanvasPivotGrid({
     ctx.lineWidth = 1;
   }, [
     result, scroll, selection, viewportWidth, height, rowHeight,
-    columnWidth, rowHeaderWidth, headerHeight, headerLevels, formatter, theme,
+    columnWidth, rowHeaderWidth, headerHeight, headerLevels, formatter, theme, columnRanges, conditionalFormat,
   ]);
 
   const moveSelection = useCallback(

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   TableBuilder,
+  exportCsv,
   pivot,
   type PivotSpec,
   type ShowAs,
@@ -54,11 +55,18 @@ export function PivotDemo() {
   });
   const [showAs, setShowAs] = useState<ShowAs>("value");
   const [topN, setTopN] = useState(0);
+  const [subtotals, setSubtotals] = useState(true);
+  const [margin, setMargin] = useState(true);
+  const [conditional, setConditional] = useState<"dataBar" | "colorScale" | "none">("dataBar");
 
   const effectiveSpec: PivotSpec = {
     ...spec,
     values: spec.values.map((v) => ({ ...v, showAs })),
     ...(topN > 0 ? { topN } : {}),
+    ...(subtotals ? { subtotals: true } : {}),
+    ...(margin
+      ? { calculatedFields: [{ name: "Margin %", expression: "Profit / Sales" }] }
+      : {}),
   };
   const result = useMemo(
     () => pivot(table, effectiveSpec),
@@ -107,6 +115,35 @@ export function PivotDemo() {
             <option value="inner">Quarter → Measure</option>
           </select>
         </label>
+        <label>
+          <input type="checkbox" checked={subtotals} onChange={(e) => setSubtotals(e.target.checked)} />{" "}
+          Subtotals
+        </label>
+        <label>
+          <input type="checkbox" checked={margin} onChange={(e) => setMargin(e.target.checked)} />{" "}
+          Margin % (calculated)
+        </label>
+        <label>
+          Conditional:{" "}
+          <select value={conditional} onChange={(e) => setConditional(e.target.value as typeof conditional)}>
+            <option value="dataBar">Data bars</option>
+            <option value="colorScale">Color scale</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <button
+          onClick={() => {
+            const blob = new Blob([exportCsv(result)], { type: "text/csv" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "cubecat-pivot.csv";
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+        >
+          Export CSV
+        </button>
       </div>
       <PivotDesigner fields={table.describe()} spec={spec} onChange={setSpec} />
       <div style={{ height: 12 }} />
@@ -115,6 +152,7 @@ export function PivotDemo() {
         height={480}
         columnWidth={130}
         rowHeaderWidth={280}
+        conditionalFormat={conditional === "none" ? undefined : conditional}
         numberFormat={
           showAs.startsWith("percent")
             ? new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 })

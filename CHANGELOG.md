@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.0 — 2027-01-01 (M3 pivot features)
+
+- Subtotal rows per first-dimension group (top/bottom) with
+  `rowKinds`, and collapsed outline groups that hide detail rows.
+- Calculated fields: derived measures from alias expressions
+  (`Profit / Sales`), in both header layouts.
+- Grouping dimensions: date-month, date-year, number bins.
+- Conditional formatting in Canvas grid: data bars and color scales;
+  subtotal/grand-total row styling in both renderers.
+- CSV/TSV export with multi-level headers and exact decimals.
+
 - Streaming JSON ingest (`tableFromJsonStream`/`tableFromJsonResponse`):
   bulk API extracts (100 MB+ JSON, gzip, no pagination) parse row-by-row
   into columnar storage without `response.json()` heap spikes; decimal
