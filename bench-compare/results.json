@@ -1,0 +1,235 @@
+{
+  "env": {
+    "node": "v24.22.1",
+    "platform": "linux x64",
+    "date": "2027-01-01T08:49:08.981Z"
+  },
+  "agree": true,
+  "results": [
+    {
+      "contender": "CubeCat @cubecat/core (builder)",
+      "processRuns": 3,
+      "ingestMs": 852.4256419999999,
+      "pivotMsMedian": 125.25308899999982,
+      "retainedMB": 24.11475372314453,
+      "columnarMB": 23.843557357788086,
+      "resultShape": "81x10",
+      "grandSales": 5001025287.23,
+      "grandProfit": 750045832.17,
+      "allRuns": [
+        {
+          "contender": "CubeCat @cubecat/core (builder)",
+          "ingestMs": 831.672001,
+          "pivotMsMedian": 117.54527700000017,
+          "pivotMsRuns": [
+            119,
+            117.2,
+            117.5,
+            117.4,
+            157.4,
+            121.4,
+            112.2
+          ],
+          "retainedMB": 24.09394073486328,
+          "columnarMB": 23.843557357788086,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        },
+        {
+          "contender": "CubeCat @cubecat/core (builder)",
+          "ingestMs": 852.4256419999999,
+          "pivotMsMedian": 125.25308899999982,
+          "pivotMsRuns": [
+            143.7,
+            136.6,
+            179.6,
+            118,
+            117.7,
+            120.4,
+            125.3
+          ],
+          "retainedMB": 24.11475372314453,
+          "columnarMB": 23.843557357788086,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        },
+        {
+          "contender": "CubeCat @cubecat/core (builder)",
+          "ingestMs": 874.8581510000001,
+          "pivotMsMedian": 125.64001899999994,
+          "pivotMsRuns": [
+            120.1,
+            145.1,
+            169.1,
+            122.4,
+            128,
+            119.6,
+            125.6
+          ],
+          "retainedMB": 24.114776611328125,
+          "columnarMB": 23.843557357788086,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        }
+      ]
+    },
+    {
+      "contender": "CubeCat @cubecat/core (fromRows)",
+      "processRuns": 3,
+      "ingestMs": 3921.9996489999994,
+      "pivotMsMedian": 121.14618799999971,
+      "retainedMB": 59.77337646484375,
+      "columnarMB": 50.01131248474121,
+      "resultShape": "81x10",
+      "grandSales": 5001025287.23,
+      "grandProfit": 750045832.17,
+      "allRuns": [
+        {
+          "contender": "CubeCat @cubecat/core (fromRows)",
+          "ingestMs": 3755.610667,
+          "pivotMsMedian": 119.16707900000074,
+          "pivotMsRuns": [
+            119.2,
+            123.6,
+            134.3,
+            123.5,
+            116.9,
+            116.5,
+            116.6
+          ],
+          "retainedMB": 59.773651123046875,
+          "columnarMB": 50.01131248474121,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        },
+        {
+          "contender": "CubeCat @cubecat/core (fromRows)",
+          "ingestMs": 3934.281542,
+          "pivotMsMedian": 121.14618799999971,
+          "pivotMsRuns": [
+            124.5,
+            123,
+            133.3,
+            121.1,
+            117.4,
+            116.6,
+            120.8
+          ],
+          "retainedMB": 59.77337646484375,
+          "columnarMB": 50.01131248474121,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        },
+        {
+          "contender": "CubeCat @cubecat/core (fromRows)",
+          "ingestMs": 3921.9996489999994,
+          "pivotMsMedian": 122.42031899999984,
+          "pivotMsRuns": [
+            122.8,
+            113.6,
+            124,
+            129.1,
+            122.4,
+            121.1,
+            115.3
+          ],
+          "retainedMB": 59.77337646484375,
+          "columnarMB": 50.01131248474121,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        }
+      ]
+    },
+    {
+      "contender": "Naive row-object pivot",
+      "processRuns": 3,
+      "ingestMs": 0,
+      "pivotMsMedian": 287.95403799999985,
+      "retainedMB": 114.49185943603516,
+      "resultShape": "81x10",
+      "grandSales": 5001025287.23,
+      "grandProfit": 750045832.17,
+      "allRuns": [
+        {
+          "contender": "Naive row-object pivot",
+          "ingestMs": 0,
+          "pivotMsMedian": 291.96070800000007,
+          "pivotMsRuns": [
+            288.6,
+            332.9,
+            372.7,
+            289.3,
+            295.5,
+            286.1,
+            292
+          ],
+          "retainedMB": 114.48518371582031,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        },
+        {
+          "contender": "Naive row-object pivot",
+          "ingestMs": 0,
+          "pivotMsMedian": 287.95403799999985,
+          "pivotMsRuns": [
+            287.9,
+            287.1,
+            287.9,
+            288.7,
+            299.3,
+            288,
+            291.2
+          ],
+          "retainedMB": 114.49185943603516,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        },
+        {
+          "contender": "Naive row-object pivot",
+          "ingestMs": 0,
+          "pivotMsMedian": 282.8480800000002,
+          "pivotMsRuns": [
+            282.3,
+            281.6,
+            285.7,
+            284.4,
+            281.5,
+            286.7,
+            282.8
+          ],
+          "retainedMB": 114.49185943603516,
+          "resultShape": "81x10",
+          "grandSales": 5001025287.23,
+          "grandProfit": 750045832.17
+        }
+      ]
+    },
+    {
+      "contender": "AG Grid Community (load only)",
+      "processRuns": 1,
+      "loadMs": 2686.389313,
+      "sortMs": 8026.702472,
+      "retainedMB": 508.04000091552734,
+      "displayedRows": 1000000,
+      "note": "Pivot/row-grouping/aggregation are Enterprise-only; no pivot time exists to measure.",
+      "allRuns": [
+        {
+          "contender": "AG Grid Community (load only)",
+          "loadMs": 2686.389313,
+          "sortMs": 8026.702472,
+          "displayedRows": 1000000,
+          "retainedMB": 508.04000091552734,
+          "note": "Pivot/row-grouping/aggregation are Enterprise-only; no pivot time exists to measure."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "cubecat-bench-compare",
+  "private": true,
+  "type": "module",
+  "description": "Honest head-to-head benchmark: CubeCat vs naive row-object pivot vs AG Grid Community (data load only; pivot is Enterprise).",
+  "scripts": {
+    "bench": "node run.mjs"
+  },
+  "dependencies": {
+    "ag-grid-community": "^33.0.0",
+    "jsdom": "^25.0.0"
+  }
+}

@@ -1,4 +1,6 @@
-# CubeCat 🐱📊
+# CubeCat
+
+**Live demo:** https://ytingchou.github.io/cubecat/ · **Benchmarks:** [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · **Delphi migration:** [docs/migration-delphi-devexpress.md](docs/migration-delphi-devexpress.md) 🐱📊
 
 **The open-source pivot grid that out-pivots Excel.**
 

@@ -16,13 +16,13 @@ Legend: ✅ done · 🚧 in progress · ❌ not yet
 | Rank in row/column | ✅ | ⚠️ | ✅ |
 | Top N filter | ✅ | ✅ | ✅ |
 | Sort by measure | ✅ | ✅ | ✅ |
-| Subtotals per level | ✅ | ✅ | ❌ M2 |
-| Calculated fields/measures (expression) | ✅ | ✅ | ❌ M2 — expression AST in spec |
-| Grouping (date buckets, number ranges) | ✅ | ✅ | ❌ M2 |
+| Subtotals (first dimension) | ✅ | ✅ | ✅ |
+| Calculated fields/measures (expression) | ✅ | ✅ | ✅ |
+| Grouping (date buckets, number ranges) | ✅ | ✅ | ✅ |
 | Slicers / timeline | ✅ | ✅ | ❌ M3 |
-| Drill-through to source rows | ✅ | ✅ | 🚧 callback exists |
-| Conditional formatting / data bars | ✅ | ✅ | ❌ M2 |
-| Expand/collapse outline | ✅ | ✅ | ❌ M2 |
+| Drill-through to source rows | ✅ | ✅ | ✅ |
+| Conditional formatting / data bars | ✅ | ✅ | ✅ |
+| Expand/collapse outline | ✅ | ✅ | ✅ |
 | Multiple value areas / measure in rows | ⚠️ | ✅ | ❌ M3 |
 | **Composable show-as operators** | ❌ | ❌ | ✅ surpass |
 | **Declarative versioned spec + JSON Schema** | ❌ | ❌ | ✅ surpass |
@@ -36,8 +36,8 @@ Legend: ✅ done · 🚧 in progress · ❌ not yet
 - ✅ Virtualized rendering, Excel keyboard/edit/copy
 - ✅ Streaming ingest: CSV chunk parser + Arrow adapter, worker loadCsv with progress, OPFS source storage
 - ✅ Canvas renderer (sticky viewport canvas, O(1) DOM)
-- ❌ M3 OffscreenCanvas worker painting
-- ❌ M3 Incremental re-aggregation on field drag
+- ✅ OffscreenCanvas worker painting (WorkerCanvasPivotGrid)
+- ✅ Incremental re-aggregation (PivotEngine cache)
 - ❌ M3 Optional WASM kernel behind the same spec
 
 ## Grid (AG Grid Enterprise replacement surface)
@@ -45,13 +45,13 @@ Legend: ✅ done · 🚧 in progress · ❌ not yet
 - ✅ Virtual scroll, frozen headers, range selection, TSV copy
 - ✅ Cell editing (host write-back semantics)
 - ❌ M2 Column resize/reorder, row grouping tree, master/detail
-- ❌ M2 Excel/CSV export, clipboard paste-in
+- ✅ Excel/CSV/TSV export · ❌ clipboard paste-in
 - ❌ M3 Server-side row model, infinite scroll datasource
-- ❌ M3 Charts from pivot result
+- ✅ Charts from pivot result (PivotChart)
 
 ## Ecosystem
 
 - ✅ React, Next.js App Router
 - ❌ Vue / vanilla adapters (core is framework-free)
 - ❌ MCP server exposing pivot as an agent tool
-- ❌ Delphi (DevExpress) → PivotSpec migration guide (Pythia)
+- ✅ Delphi (DevExpress) → PivotSpec migration guide (docs/migration-delphi-devexpress.md)

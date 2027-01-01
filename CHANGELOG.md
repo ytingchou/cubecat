@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.6.0 — 2027-01-01 (public demo, benchmarks, migration)
+
+- Public demo site on GitHub Pages:
+  https://ytingchou.github.io/cubecat/ (big-data, demos,
+  async-job, chrome-bench).
+- Honest comparison benchmarks (docs/BENCHMARKS.md): 1M-row pivot
+  125 ms vs 288 ms naive row-object, 24.1 MB vs 114.5 MB retained;
+  AG Grid Community has no pivot module (Enterprise-only).
+- Chrome-scale validation (/chrome-bench): 234.3 MB NDJSON
+  (170k rows × 100 cols) streamed in cloud Chrome — parse+encode
+  6.9 s, columnar 79.2 MB, pivot 125 ms. JS heap peaked at 432 MB
+  including in-page test-data generation; a network stream does
+  not pay the generation cost.
+- Delphi/DevExpress migration guide + worked example
+  (docs/migration-delphi-devexpress.md), Pythia E2E strategy.
+- Arrow zero-copy buffer adoption; PivotChart (bar/line, a11y
+  summary); print CSS; ROADMAP parity matrix refreshed.
+
 ## 0.5.0 — 2027-01-01 (real-stack validation + M4)
 
 - Spring Boot example backend (`examples/spring-boot`): async query

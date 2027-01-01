@@ -50,3 +50,9 @@
   border: 2px solid var(--cc-active-outline, #2563eb); outline: none;
   font: inherit; font-variant-numeric: tabular-nums;
 }
+
+@media print {
+  .cubecat-grid { overflow: visible !important; height: auto !important; }
+  .cubecat-grid table { page-break-inside: auto; }
+  .cubecat-grid tr { page-break-inside: avoid; }
+}

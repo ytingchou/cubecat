@@ -35,3 +35,22 @@ describe("arrow adapter", () => {
     expect(table.column("amount").type).toBe("number");
   });
 });
+
+describe("arrow zero-copy", () => {
+  it("adopts numeric buffers without copying", () => {
+    const arrow = tableFromArrays({
+      region: ["N", "N", "S"],
+      amount: Float64Array.from([10, 5, 7]),
+    });
+    const table = fromArrowTable(arrow);
+    const arrowBuffer = arrow.getChild("amount")!.data[0]!.values.buffer;
+    expect(table.column("amount").values.buffer).toBe(arrowBuffer);
+    const result = pivot(table, {
+      version: 1,
+      rows: ["region"],
+      columns: [],
+      values: [{ field: "amount", agg: "sum" }],
+    });
+    expect(cellAt(result, 0, 0)).toBe(15);
+  });
+});

@@ -10,3 +10,4 @@ export {
   WorkerCanvasPivotGrid,
   type WorkerCanvasPivotGridProps,
 } from "./WorkerCanvasPivotGrid.js";
+export { PivotChart, type PivotChartProps } from "./PivotChart.js";

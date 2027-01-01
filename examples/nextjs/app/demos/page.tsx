@@ -27,7 +27,7 @@ export default function DemosPage() {
         Every sheet below is live: click a cell to see its formula in the
         formula bar, double-click to edit, and dependents recalculate.
         Also see the{" "}
-        <a href="/big-data">Oracle 100-column × 100k-row pivot demo</a>.
+        <a href="../big-data/">Oracle 100-column × 100k-row pivot demo</a>.
       </p>
       <nav style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "16px 0" }}>
         {TABS.map((item) => (
