@@ -11,3 +11,5 @@ export {
   type WorkerCanvasPivotGridProps,
 } from "./WorkerCanvasPivotGrid.js";
 export { PivotChart, type PivotChartProps } from "./PivotChart.js";
+export { PivotSlicers, type PivotSlicersProps, type SlicerField } from "./PivotSlicers.js";
+export { PastePivot, type PastePivotProps } from "./PastePivot.js";

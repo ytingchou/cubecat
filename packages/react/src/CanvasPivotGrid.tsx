@@ -53,7 +53,7 @@ export function CanvasPivotGrid({
   result,
   height = 480,
   rowHeight = 28,
-  columnWidth = 128,
+  columnWidth: initialColumnWidth = 128,
   rowHeaderWidth = 220,
   locale,
   numberFormat,
@@ -66,6 +66,8 @@ export function CanvasPivotGrid({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0 });
+  // Drag a column-header boundary to resize (uniform width, Excel-like).
+  const [columnWidth, setColumnWidth] = useState(initialColumnWidth);
   const [viewportWidth, setViewportWidth] = useState(960);
   const [selection, setSelection] = useState({
     row: 0,
@@ -316,6 +318,28 @@ export function CanvasPivotGrid({
     const rect = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - rect.left + scroll.left;
     const y = event.clientY - rect.top + scroll.top;
+    if (y < headerHeight && x >= rowHeaderWidth) {
+      // Near a column boundary in the header: drag to resize columns.
+      const boundary =
+        rowHeaderWidth +
+        Math.round((x - rowHeaderWidth) / columnWidth) * columnWidth;
+      if (Math.abs(x - boundary) <= 6) {
+        const startX = event.clientX;
+        const startWidth = columnWidth;
+        const onMove = (move: globalThis.MouseEvent) =>
+          setColumnWidth(
+            Math.max(48, Math.min(480, startWidth + move.clientX - startX)),
+          );
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+        return;
+      }
+      return;
+    }
     if (x < rowHeaderWidth || y < headerHeight) return;
     const column = Math.floor((x - rowHeaderWidth) / columnWidth);
     const row = Math.floor((y - headerHeight) / rowHeight);

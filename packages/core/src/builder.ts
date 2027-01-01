@@ -46,7 +46,13 @@ class ColumnBuilder {
   constructor(
     readonly name: string,
     private readonly decimal?: DecimalType,
-  ) {}
+    declaredNumber = false,
+  ) {
+    // Declared numeric measure: skip dictionary maintenance from the
+    // first row — the map is the dominant ingest cost for wide
+    // Oracle extracts with dozens of numeric columns.
+    if (declaredNumber) this.dictionaryDropped = true;
+  }
 
   append(raw: unknown): void {
     if (this.decimal) {
@@ -309,6 +315,7 @@ export class TableBuilder {
       return new ColumnBuilder(
         f,
         declared?.type === "decimal" ? declared : undefined,
+        declared?.type === "number",
       );
     });
   }

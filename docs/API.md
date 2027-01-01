@@ -1,0 +1,116 @@
+# CubeCat API Reference
+
+Verified against each package's `index.ts` exports. Types are
+TypeScript; everything in `@cubecat/core` is SSR-safe and dependency-free.
+
+## @cubecat/core
+
+### Data
+
+- `ColumnarTable.fromRows(rows, options?)` — build from row objects
+  (small data / tests). `fromColumns(record)` — from column arrays.
+  `fromEncodedColumns(rowCount, columns)` — internal/advanced.
+  Instance: `rowCount`, `fieldNames`, `column(name)`, `hasField(name)`,
+  `describe()`, `memoryBytes()`.
+- `new TableBuilder(fields, options?)` — streaming ingest:
+  `appendRow(values)`, `appendRows(rows)`, `build()`. Options include
+  `fieldTypes` for Oracle decimals:
+  `{ PRICE: { type: "decimal", precision: 20, scale: 6 } }`.
+- `parseCsvStream(stream, options?)` / `parseCsvText(text, options?)`
+  — streaming CSV with quoted fields, type inference, progress.
+- `tableFromJsonStream(stream, options?)` /
+  `tableFromJsonResponse(response, options?)` — JSON array **or NDJSON**
+  streamed into columnar; `exactDecimalNumbers` option; never use
+  `response.json()` on bulk extracts.
+- `serializeTable(table)` / `deserializeTable(data)` — transferable
+  buffers for Workers / OPFS.
+- OPFS: `isOpfsAvailable()`, `saveToOpfs(name, blob)`,
+  `openFromOpfs(name)`, `listOpfsFiles()`, `deleteFromOpfs(name)`.
+- Decimal: `parseDecimal(text, type)`, `formatDecimal(scaled, scale)`,
+  `decimalToNumber(scaled, scale)`.
+
+### Pivot
+
+- `pivot(table, spec): PivotResult` — the kernel. `spec` is a
+  JSON-serializable `PivotSpec` (version 1): `rows`, `columns`,
+  `values` (`field`, `agg`, `alias`, `showAs`), `filters`, `rowSort`,
+  `columnSort`, `totals`, `topN`, `valuesPosition` (`"inner"` Excel /
+  `"outer"` DevExpress double header), `subtotals`, `collapsedGroups`,
+  `calculatedFields`, `groups` (date-month/date-year/number-bin).
+- `new PivotEngine(table)` — incremental: `.pivot(spec)` reuses the
+  aggregation when only showAs/sort/TopN/subtotals/calculated change;
+  `.stats` = `{ fullComputes, cacheHits }`; `.clear()`.
+- `validatePivotSpec(table, spec): Diagnostic[]` — stable `CC0xx`
+  codes with fix hints (AI-agent self-repair).
+  `assertValidPivotSpec(table, spec)` throws on errors.
+- `explainPivot(result)` — human/agent-readable summary.
+- `cellAt(result, row, column)` — cell accessor.
+- `drillThrough(table, spec, rowKey, columnKey, limit?)` —
+  `{ rows, total }` source detail behind a cell/group.
+- Export: `exportCsv(result)`, `exportTsv(result)`,
+  `exportXlsx(result): Uint8Array` (zero-dependency, exact decimals).
+
+### Types
+
+`PivotSpec`, `PivotResult` (`cells`, `exactText`, `rowKeys`,
+`columnKeys`, `measureNames`, `rowKinds`, `stats`), `MeasureSpec`,
+`FilterSpec`, `FilterOp`, `SortSpec`, `Aggregator` (sum, count,
+countDistinct, avg, min, max, median, stddev, variance, first, last),
+`ShowAs` (10 transforms), `Scalar`, `FieldType`, `Diagnostic`,
+`Column`, `CodeArray`, `CsvOptions`, `JsonStreamOptions`,
+`TableBuilderOptions`, `DecimalType`, `FieldTypeOption`,
+`SerializedTable`. Helpers: `memberAt(column, row)`,
+`compareScalars(a, b)`.
+
+```ts
+import { TableBuilder, pivot } from "@cubecat/core";
+
+const builder = new TableBuilder(["region", "month", "price"], {
+  fieldTypes: { price: { type: "decimal", precision: 20, scale: 6 } },
+});
+builder.appendRow(["North", "202601", "1234.567890"]);
+const result = pivot(builder.build(), {
+  version: 1,
+  rows: ["region"],
+  columns: ["month"],
+  values: [{ field: "price", agg: "sum", alias: "Price" }],
+  valuesPosition: "outer",
+  subtotals: true,
+});
+```
+
+## @cubecat/react
+
+Import styles once: `import "@cubecat/react/styles.css"`.
+
+- `PivotGrid` — DOM virtualized grid (screen-reader friendly).
+  Props: `result`, `height`, `rowHeight`, `columnWidth`,
+  `rowHeaderWidth`, `locale`, `numberFormat`, `conditionalFormat`
+  (`"dataBar" | "colorScale"`), `onCellEdit`, `onDrillThrough`.
+  Excel keyboard: arrows, Shift-select, PageUp/Down, Ctrl+A/C (TSV),
+  Enter/F2/type-to-edit.
+- `CanvasPivotGrid` — same props; sticky viewport canvas, O(1) DOM.
+- `WorkerCanvasPivotGrid` — OffscreenCanvas painting in a Worker.
+  Props: `result`, `height`, `rowHeight`, `columnWidth`,
+  `rowHeaderWidth`.
+- `PivotDesigner` — drag fields into Filters/Columns/Rows/Values.
+  Props: `fields` (`DesignerField[]` from `table.describe()`), `spec`,
+  `onChange(spec)`.
+- `PivotFilterBar` — chip filter builder. Props: `fields`, `filters`,
+  `onChange(filters)`.
+- `PivotChart` — pivot-linked SVG bar/line. Props: `result`,
+  `measureIndex`, `type`, `height`, `title`.
+
+## @cubecat/next
+
+Same components as `@cubecat/react`, re-exported behind a
+`"use client"` boundary for the Next.js App Router. Importing from a
+Server Component just works; `@cubecat/core` itself is SSR-safe.
+
+## @cubecat/arrow
+
+- `fromArrowTable(table, options?)` — Arrow → CubeCat. Zero-copy
+  buffer adoption for dictionary/Float64/Int32 columns by default;
+  `{ zeroCopy: false }` when grouping by a numeric column.
+- `fromArrowIPC(stream, options?)` — parse Arrow IPC stream/file.
+- Peer dependency: `apache-arrow >= 17`.

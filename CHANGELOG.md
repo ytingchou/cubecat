@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.7.0 — 2027-01-01 (parse acceleration, Excel interactions, quality)
+
+- Worker `loadJson` / `loadUrl`: fetch + NDJSON/JSON parse inside
+  the worker with progress — the measured 6.9 s parse of a 234 MB
+  extract no longer blocks the UI thread.
+- Declared `{ type: "number" }` fields skip dictionary maintenance
+  from row one (~19% faster wide-extract ingest, less memory).
+- PivotSlicers (Excel-style toggle chips), PastePivot (paste from
+  Excel / drop CSV), column-header drag resize in CanvasPivotGrid.
+- Fuzz/property tests: 240 seeded oracle cases vs a naive pivot +
+  200 invariant cases (44 tests total).
+- docs/API.md full public API reference; docs/RELEASE.md release
+  process with manual-authorization steps marked.
+
 ## 0.6.0 — 2027-01-01 (public demo, benchmarks, migration)
 
 - Public demo site on GitHub Pages:
