@@ -21,7 +21,7 @@
   "main": "./dist/index.js",
   "name": "@cubecat/arrow",
   "peerDependencies": {
-    "@cubecat/core": "^0.7.0",
+    "@cubecat/core": "^0.8.0",
     "apache-arrow": ">=17"
   },
   "sideEffects": [
@@ -29,7 +29,7 @@
   ],
   "type": "module",
   "types": "./dist/index.d.ts",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publishConfig": {
     "access": "public"
   },

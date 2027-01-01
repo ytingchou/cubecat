@@ -72,7 +72,10 @@
               "differenceFromPreviousRow",
               "percentDifferenceFromPreviousRow",
               "rankInColumn",
-              "rankInRow"
+              "rankInRow",
+              "percentOfParentRowTotal",
+              "percentOfParentColumnTotal",
+              "index"
             ]
           }
         }
@@ -197,12 +200,42 @@
             "enum": [
               "date-month",
               "date-year",
-              "number-bin"
+              "number-bin",
+              "date-day",
+              "date-week",
+              "date-quarter"
             ]
           },
           "binSize": {
             "type": "number"
           }
+        }
+      }
+    },
+    "topNOthers": {
+      "type": "boolean"
+    },
+    "summaryFilter": {
+      "type": "object",
+      "required": [
+        "measure",
+        "op",
+        "value"
+      ],
+      "properties": {
+        "measure": {
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "gt",
+            "gte",
+            "lt",
+            "lte"
+          ]
+        },
+        "value": {
+          "type": "number"
         }
       }
     }

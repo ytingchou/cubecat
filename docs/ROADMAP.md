@@ -19,7 +19,7 @@ Legend: ✅ done · 🚧 in progress · ❌ not yet
 | Subtotals (first dimension) | ✅ | ✅ | ✅ |
 | Calculated fields/measures (expression) | ✅ | ✅ | ✅ |
 | Grouping (date buckets, number ranges) | ✅ | ✅ | ✅ |
-| Slicers / timeline | ✅ | ✅ | ❌ M3 |
+| Slicers / timeline | ✅ | ✅ | ✅ slicers · ❌ timeline |
 | Drill-through to source rows | ✅ | ✅ | ✅ |
 | Conditional formatting / data bars | ✅ | ✅ | ✅ |
 | Expand/collapse outline | ✅ | ✅ | ✅ |
@@ -44,8 +44,8 @@ Legend: ✅ done · 🚧 in progress · ❌ not yet
 
 - ✅ Virtual scroll, frozen headers, range selection, TSV copy
 - ✅ Cell editing (host write-back semantics)
-- ❌ M2 Column resize/reorder, row grouping tree, master/detail
-- ✅ Excel/CSV/TSV export · ❌ clipboard paste-in
+- ✅ Column resize (drag header boundary) · ❌ column reorder, row grouping tree, master/detail
+- ✅ Excel/CSV/TSV export · ✅ clipboard paste-in (PastePivot)
 - ❌ M3 Server-side row model, infinite scroll datasource
 - ✅ Charts from pivot result (PivotChart)
 
@@ -55,3 +55,19 @@ Legend: ✅ done · 🚧 in progress · ❌ not yet
 - ❌ Vue / vanilla adapters (core is framework-free)
 - ❌ MCP server exposing pivot as an agent tool
 - ✅ Delphi (DevExpress) → PivotSpec migration guide (docs/migration-delphi-devexpress.md)
+
+## VCL PivotGrid parity gaps (audited 2027-01-01, docs/parity-vcl.md)
+
+Semantics: custom totals, custom summaries, % of parent / index
+show-as, filter by summaries, Top N "Others", multi-level
+subtotals, measure-in-rows, day/week/quarter/custom grouping
+intervals, field groups.
+UI: prefilter dialog, field-header filter dropdowns, column
+chooser, in-cell editor types + validation, KPI/icon-set format
+rules, print preview.
+Data: OLAP (Analysis Services), provider/virtual mode.
+Export: HTML/XML/TXT, styled XLSX (merged headers, freeze panes,
+outline levels, number formats).
+Already surpassing: declarative versioned PivotSpec + diagnostics,
+exact NUMBER(20,6) decimal, streaming bulk ingest + OPFS,
+worker/offscreen rendering, composable show-as.

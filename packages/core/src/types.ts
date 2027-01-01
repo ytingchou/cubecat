@@ -38,7 +38,10 @@ export type ShowAs =
   | "differenceFromPreviousRow"
   | "percentDifferenceFromPreviousRow"
   | "rankInColumn"
-  | "rankInRow";
+  | "rankInRow"
+  | "percentOfParentRowTotal"
+  | "percentOfParentColumnTotal"
+  | "index";
 
 export interface MeasureSpec {
   /** Source field to aggregate. Use "*" with agg:"count" for row counts. */
@@ -98,6 +101,10 @@ export interface PivotSpec {
   };
   /** Keep only the top N row groups by the first measure (Excel Top 10). */
   topN?: number;
+  /** Merge rows dropped by topN into an "Others" row (DevExpress). */
+  topNOthers?: boolean;
+  /** Filter by summaries: keep row groups whose measure total passes. */
+  summaryFilter?: { measure: string; op: "gt" | "gte" | "lt" | "lte"; value: number };
   /**
    * Where measures sit in the column header hierarchy.
    * "inner" (default, Excel): Month → Measure.
@@ -130,7 +137,7 @@ export interface PivotSpec {
   groups?: Array<{
     field: string;
     as: string;
-    kind: "date-month" | "date-year" | "number-bin";
+    kind: "date-day" | "date-week" | "date-month" | "date-quarter" | "date-year" | "number-bin";
     binSize?: number;
   }>;
 }

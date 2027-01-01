@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.8.0 — 2027-01-01 (VCL PivotGrid parity batch)
+
+- Show-as: percentOfParentRowTotal, percentOfParentColumnTotal,
+  index (Excel formula).
+- Top N "Others" bucket (topNOthers), filter by summaries
+  (summaryFilter), grouping date-day/date-week/date-quarter.
+- PrefilterDialog (DevExpress-style advanced filter),
+  exportHtml/exportXml/exportText with exact-decimal text.
+- docs/parity-vcl.md: full DevExpress VCL parity audit; remaining
+  gaps: custom totals/summaries, multi-level subtotals,
+  measure-in-rows, KPI/icon format rules, OLAP, styled XLSX.
+
 ## 0.7.0 — 2027-01-01 (parse acceleration, Excel interactions, quality)
 
 - Worker `loadJson` / `loadUrl`: fetch + NDJSON/JSON parse inside

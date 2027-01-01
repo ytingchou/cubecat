@@ -233,7 +233,7 @@ function pivotCore(table: ColumnarTable, spec: PivotSpec): PivotResult {
     }
   }
 
-  applyShowAs(full, fullRows, C + 1, M, spec.values);
+  applyShowAs(full, fullRows, C + 1, M, spec.values, rowGroups.keys, colGroups.keys);
 
   // Row ordering: key asc by default (groups already sorted); measure sort
   // and Top-N permute data rows only, total row pinned last.
@@ -253,14 +253,28 @@ function pivotCore(table: ColumnarTable, spec: PivotSpec): PivotResult {
   } else if (spec.rowSort?.direction === "desc") {
     rowOrder.reverse();
   }
+  if (spec.summaryFilter) {
+    const m = measureIndexByAlias.get(spec.summaryFilter.measure) ?? 0;
+    const { op, value } = spec.summaryFilter;
+    rowOrder = rowOrder.filter((r) => {
+      const total = full[r * fullCols + C * M + m] ?? Number.NaN;
+      return op === "gt" ? total > value
+        : op === "gte" ? total >= value
+        : op === "lt" ? total < value
+        : total <= value;
+    });
+  }
+  let othersRows: number[] = [];
   if (spec.topN !== undefined && spec.topN > 0) {
     const byTotal = [...rowOrder].sort(
       (a, b) =>
         (full[b * fullCols + C * M] ?? 0) - (full[a * fullCols + C * M] ?? 0),
     );
     const keep = new Set(byTotal.slice(0, spec.topN));
+    if (spec.topNOthers) othersRows = rowOrder.filter((r) => !keep.has(r));
     rowOrder = rowOrder.filter((r) => keep.has(r));
   }
+  const hasOthers = othersRows.length > 0;
 
   let colOrder = Array.from({ length: C }, (_, i) => i);
   if (spec.columnSort?.direction === "desc" && spec.columnSort.by === "key") {
@@ -268,7 +282,7 @@ function pivotCore(table: ColumnarTable, spec: PivotSpec): PivotResult {
   }
 
   const valuesPosition = spec.valuesPosition ?? "inner";
-  const outRows = rowOrder.length + (showColTotal ? 1 : 0);
+  const outRows = rowOrder.length + (hasOthers ? 1 : 0) + (showColTotal ? 1 : 0);
   const outCols =
     valuesPosition === "outer"
       ? M * (colOrder.length + (showRowTotal ? 1 : 0))
@@ -305,6 +319,25 @@ function pivotCore(table: ColumnarTable, spec: PivotSpec): PivotResult {
     }
   };
   rowOrder.forEach((srcRow, dstRow) => copyRow(srcRow, dstRow));
+  if (hasOthers) {
+    // Others = sum of dropped rows (additive measures; documented).
+    const dstRow = rowOrder.length;
+    cells.fill(Number.NaN, dstRow * outCols, (dstRow + 1) * outCols);
+    for (const srcRow of othersRows) {
+      for (let c = 0; c < C + 1; c++) {
+        for (let m = 0; m < M; m++) {
+          const v = full[srcRow * fullCols + c * M + m]!;
+          if (Number.isNaN(v)) continue;
+          const dstCol = valuesPosition === "outer"
+            ? m * (colOrder.length + (showRowTotal ? 1 : 0)) + (c === C ? colOrder.length : colOrder.indexOf(c))
+            : (c === C ? colOrder.length : colOrder.indexOf(c)) * M + m;
+          if (c === C && !showRowTotal) continue;
+          const idx = dstRow * outCols + dstCol;
+          cells[idx] = (Number.isNaN(cells[idx]!) ? 0 : cells[idx]!) + v;
+        }
+      }
+    }
+  }
   if (showColTotal) copyRow(R, outRows - 1);
 
   // Exact decimal text for NUMBER(p,s) sum measures (showAs=value only).
@@ -349,7 +382,10 @@ function pivotCore(table: ColumnarTable, spec: PivotSpec): PivotResult {
 
   return {
     spec,
-    rowKeys: rowOrder.map((r) => rowGroups.keys[r]!),
+    rowKeys: [
+      ...rowOrder.map((r) => rowGroups.keys[r]!),
+      ...(hasOthers ? [["Others"]] : []),
+    ],
     columnKeys:
       valuesPosition === "outer"
         ? spec.values.flatMap((measure) =>
@@ -387,6 +423,8 @@ function applyShowAs(
   colGroups: number, // includes total group at colGroups-1
   measures: number,
   specs: MeasureSpec[],
+  rowKeys: Scalar[][] = [],
+  columnKeys: Scalar[][] = [],
 ): void {
   const at = (r: number, c: number, m: number) =>
     full[r * colGroups * measures + c * measures + m]!;
@@ -449,6 +487,25 @@ function applyShowAs(
             next = Number.isNaN(v) ? Number.NaN : rank;
             break;
           }
+          case "percentOfParentRowTotal": {
+            // Share of the parent (first row dimension) subtotal.
+            let parent = 0;
+            for (let rr = 0; rr < R; rr++)
+              if (rowKeys[rr]?.[0] === rowKeys[r]?.[0]) parent += nanToZero(p(rr, c));
+            next = parent === 0 ? Number.NaN : v / parent;
+            break;
+          }
+          case "percentOfParentColumnTotal": {
+            let parent = 0;
+            for (let cc = 0; cc < C; cc++)
+              if (columnKeys[cc]?.[0] === columnKeys[c]?.[0]) parent += nanToZero(p(r, cc));
+            next = parent === 0 ? Number.NaN : v / parent;
+            break;
+          }
+          case "index":
+            // Excel Index: (cell/rowTotal) / (columnTotal/grandTotal).
+            next = (v / p(r, C)) / (p(R, c) / p(R, C));
+            break;
           default:
             break;
         }
@@ -683,11 +740,26 @@ function groupLabel(
   }
   const text = String(member);
   // Accept ISO dates (2026-01-15) and Oracle month keys (202601).
-  const iso = text.match(/^(\d{4})-(\d{2})/);
-  const compact = text.match(/^(\d{4})(\d{2})/);
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const compact = text.match(/^(\d{4})(\d{2})(\d{2})?/);
   const match = iso ?? compact;
   if (!match) return text;
-  return group.kind === "date-year" ? match[1]! : `${match[1]}-${match[2]}`;
+  const [, year, month, day] = match;
+  switch (group.kind) {
+    case "date-year": return year!;
+    case "date-quarter": return `${year}-Q${Math.floor((Number(month) - 1) / 3) + 1}`;
+    case "date-day": return day ? `${year}-${month}-${day}` : `${year}-${month}`;
+    case "date-week": {
+      if (!day) return `${year}-${month}`;
+      const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+      const thursday = new Date(date);
+      thursday.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
+      const yearStart = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 1));
+      const week = Math.ceil(((thursday.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+      return `${thursday.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+    }
+    default: return `${year}-${month}`;
+  }
 }
 
 /** Evaluate "Profit / Sales" style expressions over measure values. */

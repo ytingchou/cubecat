@@ -13,3 +13,4 @@ export {
 export { PivotChart, type PivotChartProps } from "./PivotChart.js";
 export { PivotSlicers, type PivotSlicersProps, type SlicerField } from "./PivotSlicers.js";
 export { PastePivot, type PastePivotProps } from "./PastePivot.js";
+export { PrefilterDialog, type PrefilterDialogProps } from "./PrefilterDialog.js";
