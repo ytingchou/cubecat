@@ -29,6 +29,19 @@ export interface PivotGridProps {
    * reject. Return false to veto the commit.
    */
   onCellEdit?: (row: number, column: number, value: number) => boolean | void;
+  /**
+   * In-cell editor type + validation (DevExpress editor parity):
+   * number (min/max), select (dropdown of numeric options), with
+   * error indication — invalid input shows a red border + message
+   * and does not commit.
+   */
+  cellEditor?: {
+    type: "number" | "select";
+    options?: Array<{ value: number; label: string }>;
+    min?: number;
+    max?: number;
+    validate?: (value: number) => string | null;
+  };
 }
 
 interface Selection {
@@ -57,10 +70,11 @@ export function PivotGrid({
   numberFormat,
   onDrillThrough,
   onCellEdit,
+  cellEditor,
 }: PivotGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0, width: 960 });
-  const [editing, setEditing] = useState<{ row: number; column: number; draft: string } | null>(null);
+  const [editing, setEditing] = useState<{ row: number; column: number; draft: string; error?: string | undefined } | null>(null);
   const [selection, setSelection] = useState<Selection>({
     row: 0,
     column: 0,
@@ -366,8 +380,8 @@ export function PivotGrid({
         </div>
         {headers}
         {rows}
-        {editing && (
-          <input
+        {editing && cellEditor?.type === "select" && (
+          <select
             className="cc-editor"
             autoFocus
             value={editing.draft}
@@ -379,24 +393,102 @@ export function PivotGrid({
               height: rowHeight,
               zIndex: 6,
             }}
-            onChange={(e) => setEditing({ ...editing, draft: e.target.value })}
+            onChange={(e) => {
+              onCellEdit?.(editing.row, editing.column, Number(e.target.value));
+              setEditing(null);
+              containerRef.current?.focus();
+            }}
             onBlur={() => setEditing(null)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                const value = Number(editing.draft);
-                if (!Number.isNaN(value)) {
-                  onCellEdit?.(editing.row, editing.column, value);
-                }
-                setEditing(null);
-                moveSelection(editing.row + 1, editing.column, false);
-                containerRef.current?.focus();
-              } else if (e.key === "Escape") {
+              if (e.key === "Escape") {
                 setEditing(null);
                 containerRef.current?.focus();
               }
               e.stopPropagation();
             }}
-          />
+          >
+            {(cellEditor.options ?? []).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        )}
+        {editing && cellEditor?.type !== "select" && (
+          <>
+            <input
+              className="cc-editor"
+              autoFocus
+              value={editing.draft}
+              aria-invalid={Boolean(editing.error)}
+              style={{
+                position: "absolute",
+                top: headerHeight + editing.row * rowHeight,
+                left: rowHeaderWidth + editing.column * columnWidth,
+                width: columnWidth,
+                height: rowHeight,
+                zIndex: 6,
+                ...(editing.error
+                  ? { border: "2px solid #dc2626", outline: "none" }
+                  : {}),
+              }}
+              onChange={(e) =>
+                setEditing({ ...editing, draft: e.target.value, error: undefined })
+              }
+              onBlur={() => setEditing(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  const value = Number(editing.draft);
+                  const error =
+                    editing.draft.trim() === "" || Number.isNaN(value)
+                      ? "Enter a number"
+                      : cellEditor?.min !== undefined && value < cellEditor.min
+                        ? `Minimum is ${cellEditor.min}`
+                        : cellEditor?.max !== undefined && value > cellEditor.max
+                          ? `Maximum is ${cellEditor.max}`
+                          : (cellEditor?.validate?.(value) ?? null);
+                  if (error) {
+                    setEditing({ ...editing, error });
+                    e.stopPropagation();
+                    return;
+                  }
+                  const vetoed =
+                    onCellEdit?.(editing.row, editing.column, value) === false;
+                  if (vetoed) {
+                    setEditing({ ...editing, error: "Edit rejected" });
+                    e.stopPropagation();
+                    return;
+                  }
+                  setEditing(null);
+                  moveSelection(editing.row + 1, editing.column, false);
+                  containerRef.current?.focus();
+                } else if (e.key === "Escape") {
+                  setEditing(null);
+                  containerRef.current?.focus();
+                }
+                e.stopPropagation();
+              }}
+            />
+            {editing.error && (
+              <div
+                role="alert"
+                style={{
+                  position: "absolute",
+                  top: headerHeight + (editing.row + 1) * rowHeight,
+                  left: rowHeaderWidth + editing.column * columnWidth,
+                  zIndex: 7,
+                  background: "#dc2626",
+                  color: "#fff",
+                  fontSize: 12,
+                  padding: "2px 8px",
+                  borderRadius: 4,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {editing.error}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
