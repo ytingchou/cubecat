@@ -11,6 +11,12 @@ export interface PivotDesignerProps {
   fields: DesignerField[];
   spec: PivotSpec;
   onChange: (spec: PivotSpec) => void;
+  /**
+   * Field groups (DevExpress): bundles dragged together in order,
+   * e.g. { name: "Date", fields: ["Year", "Quarter", "Month"] }.
+   * The emitted PivotSpec is unchanged — groups are designer UX.
+   */
+  fieldGroups?: Array<{ name: string; fields: string[] }>;
 }
 
 type Zone = "rows" | "columns" | "values" | "filters";
@@ -20,7 +26,7 @@ type Zone = "rows" | "columns" | "values" | "filters";
  * Rows / Columns / Values / Filters. Every change emits a new
  * immutable PivotSpec — the same object an AI agent would generate.
  */
-export function PivotDesigner({ fields, spec, onChange }: PivotDesignerProps) {
+export function PivotDesigner({ fields, spec, onChange, fieldGroups }: PivotDesignerProps) {
   const placed = new Set([
     ...spec.rows,
     ...spec.columns,
@@ -31,26 +37,38 @@ export function PivotDesigner({ fields, spec, onChange }: PivotDesignerProps) {
 
   const drop = (zone: Zone) => (event: DragEvent) => {
     event.preventDefault();
-    const name = event.dataTransfer.getData("text/cubecat-field");
-    const field = fields.find((f) => f.name === name);
-    if (!field) return;
+    const groupName = event.dataTransfer.getData("text/cubecat-group");
+    const group = fieldGroups?.find((g) => g.name === groupName);
+    const names = group
+      ? group.fields.filter((n) => fields.some((f) => f.name === n))
+      : [event.dataTransfer.getData("text/cubecat-field")];
+    if (names.length === 0 || names[0] === "") return;
+    const nameSet = new Set(names);
     const next: PivotSpec = {
       ...spec,
-      rows: spec.rows.filter((f) => f !== name),
-      columns: spec.columns.filter((f) => f !== name),
-      values: spec.values.filter((v) => v.field !== name),
-      filters: (spec.filters ?? []).filter((f) => f.field !== name),
+      rows: spec.rows.filter((f) => !nameSet.has(f)),
+      columns: spec.columns.filter((f) => !nameSet.has(f)),
+      values: spec.values.filter((v) => !nameSet.has(v.field)),
+      filters: (spec.filters ?? []).filter((f) => !nameSet.has(f.field)),
     };
-    if (zone === "rows") next.rows = [...next.rows, name];
-    if (zone === "columns") next.columns = [...next.columns, name];
+    if (zone === "rows") next.rows = [...next.rows, ...names];
+    if (zone === "columns") next.columns = [...next.columns, ...names];
     if (zone === "values") {
       next.values = [
         ...next.values,
-        { field: name, agg: field.type === "number" ? "sum" : "count" },
+        ...names.map((name) => ({
+          field: name,
+          agg: (fields.find((f) => f.name === name)?.type === "number"
+            ? "sum"
+            : "count") as "sum" | "count",
+        })),
       ];
     }
     if (zone === "filters") {
-      next.filters = [...(next.filters ?? []), { field: name, op: "isNotNull" }];
+      next.filters = [
+        ...(next.filters ?? []),
+        ...names.map((name) => ({ field: name, op: "isNotNull" as const })),
+      ];
     }
     onChange(next);
   };
@@ -98,6 +116,24 @@ export function PivotDesigner({ fields, spec, onChange }: PivotDesignerProps) {
     <div className="cc-designer">
       <div className="cc-field-list">
         <div className="cc-zone-title">Fields</div>
+        {(fieldGroups ?? []).map((group) => (
+          <div
+            key={group.name}
+            className="cc-field cc-field-group"
+            draggable
+            onDragStart={(e) =>
+              e.dataTransfer.setData("text/cubecat-group", group.name)
+            }
+            title={`Drag together: ${group.fields.join(" → ")}`}
+          >
+            <span className="cc-field-type">⛓</span>
+            {group.name}
+            <span style={{ opacity: 0.6, fontSize: 11 }}>
+              {" "}
+              {group.fields.join(" → ")}
+            </span>
+          </div>
+        ))}
         {available.map((field) => (
           <div
             key={field.name}
