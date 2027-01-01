@@ -26,6 +26,8 @@ export interface SerializedColumn {
 export interface SerializedTable {
   rowCount: number;
   columns: SerializedColumn[];
+  /** Full schema when only a column subset is loaded (projection). */
+  knownFieldNames?: string[];
 }
 
 export function serializeTable(table: ColumnarTable): {
@@ -75,7 +77,14 @@ export function serializeTable(table: ColumnarTable): {
         : {}),
     });
   }
-  return { data: { rowCount: table.rowCount, columns }, transferables };
+  return {
+    data: {
+      rowCount: table.rowCount,
+      columns,
+      knownFieldNames: [...table.knownFieldNames],
+    },
+    transferables,
+  };
 }
 
 export function deserializeTable(data: SerializedTable): ColumnarTable {
@@ -116,6 +125,7 @@ export function deserializeTable(data: SerializedTable): ColumnarTable {
     rowCount: data.rowCount,
     columns,
     fieldNames: [...columns.keys()],
+    knownFieldNames: data.knownFieldNames ?? [...columns.keys()],
   });
   return table;
 }

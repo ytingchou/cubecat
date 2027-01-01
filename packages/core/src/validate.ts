@@ -34,11 +34,22 @@ export function validatePivotSpec(
   const placed = new Map<string, string>();
   const checkField = (field: string, path: string) => {
     if (table && field !== "*" && !table.hasField(field)) {
-      err(
-        "CC010", path,
-        `Unknown field "${field}".`,
-        `Available fields: ${table.fieldNames.join(", ")}.`,
-      );
+      if (table.isKnownField(field)) {
+        // Projection pushdown: the field exists in the extract schema
+        // but its column chunk was not fetched yet. Distinct code so
+        // hosts/agents fetch-and-merge instead of fixing the spec.
+        err(
+          "CC032", path,
+          `Field "${field}" is known but not loaded.`,
+          `Fetch the column chunk (e.g. ?columns=${field}) and mergeColumns() it into the table, then re-run. Loaded: ${table.fieldNames.join(", ")}.`,
+        );
+      } else {
+        err(
+          "CC010", path,
+          `Unknown field "${field}".`,
+          `Available fields: ${table.knownFieldNames.join(", ")}.`,
+        );
+      }
     }
   };
 

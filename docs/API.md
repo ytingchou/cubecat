@@ -130,6 +130,22 @@ Server Component just works; `@cubecat/core` itself is SSR-safe.
   (checksum-verified) unless the host already registered one.
 - Peer dependency: `apache-arrow >= 17`.
 
+## Projection pushdown (column subsets)
+
+- `table.knownFieldNames` — full extract schema; `table.fieldNames`
+  is loaded fields only. `table.withKnownFields(names)` declares the
+  schema for a subset-loaded table; `isKnownField` / `isLoaded` /
+  `missingFields(fields)` distinguish fetchable from unknown.
+- `table.selectColumns(names)` — subset view sharing encoded
+  columns, known schema preserved.
+- `table.appendColumn(name, values | Column)` /
+  `table.mergeColumns(table | Column[])` — late-fetch merge,
+  row-aligned (mismatch throws), returns a new table.
+- Validation: known-but-unloaded field in a spec → diagnostic
+  **CC032** with a fetch-and-merge hint; unknown field stays CC010.
+- Known schema survives worker serialization
+  (`SerializedTable.knownFieldNames`, additive).
+
 ## Contracts (frozen for 1.0)
 - `PivotResult.rowKeys` has no entry for the grand-total row;
   `rowKinds` marks it `"grandTotal"`. Subtotal rows carry

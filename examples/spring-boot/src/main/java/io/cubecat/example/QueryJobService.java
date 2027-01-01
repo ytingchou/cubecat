@@ -1,6 +1,9 @@
 package io.cubecat.example;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -217,6 +220,158 @@ public class QueryJobService {
         return target;
       } catch (Exception e) {
         throw new IllegalStateException("Arrow write failed", e);
+      }
+    }
+  }
+
+  /**
+   * Projection pushdown: validate a ?columns=A,B,C request against
+   * the extract's own column whitelist (ResultSetMetaData labels).
+   * Requested names are never concatenated into SQL — the extract
+   * already ran; this only subsets the cached result file. Unknown
+   * or empty names are rejected, duplicates deduped, extract order
+   * preserved. Returns null for "all columns".
+   */
+  static List<String> validateColumns(
+      String param, List<ArrowExtractWriter.Column> available) {
+    if (param == null || param.isBlank()) {
+      return null;
+    }
+    List<String> whitelist = available.stream()
+        .map(ArrowExtractWriter.Column::name).toList();
+    List<String> requested = new ArrayList<>();
+    for (String raw : param.split(",")) {
+      String name = raw.trim();
+      if (name.isEmpty()) {
+        continue;
+      }
+      if (!whitelist.contains(name)) {
+        throw new IllegalArgumentException(
+            "Unknown column \"" + name + "\". Available: "
+                + String.join(", ", whitelist));
+      }
+      if (!requested.contains(name)) {
+        requested.add(name);
+      }
+    }
+    if (requested.isEmpty()) {
+      throw new IllegalArgumentException("columns must name at least one column");
+    }
+    // Extract order, not request order: stable cache keys + schema.
+    return whitelist.stream().filter(requested::contains).toList();
+  }
+
+  /**
+   * Validated projection for a DONE job (null = all columns).
+   * Throws IllegalArgumentException on unknown column names.
+   */
+  public List<String> projection(String jobId, String columnsParam) {
+    Job job = doneJob(jobId);
+    if (job == null || columnsParam == null || columnsParam.isBlank()) {
+      return null;
+    }
+    return validateColumns(columnsParam, job.columns);
+  }
+
+  /** Column names of a DONE job's extract, or null. */
+  public List<String> columnNames(String jobId) {
+    Job job = jobs.get(jobId);
+    if (job == null || job.status != Status.DONE || job.columns == null) {
+      return null;
+    }
+    return job.columns.stream().map(ArrowExtractWriter.Column::name).toList();
+  }
+
+  private Job doneJob(String jobId) {
+    Job job = jobs.get(jobId);
+    return job != null && job.status == Status.DONE ? job : null;
+  }
+
+  private String projectionSuffix(List<String> columns) {
+    return ".cols-" + sha256(String.join(",", columns)).substring(0, 16);
+  }
+
+  /**
+   * NDJSON result subset to `columns` (projection pushdown), written
+   * lazily from the cached full result and cached beside it. The
+   * expensive SQL never re-runs for a column subset.
+   */
+  public Path resultFile(String jobId, List<String> columns) {
+    Job job = doneJob(jobId);
+    if (job == null) {
+      return null;
+    }
+    if (columns == null || columns.size() == job.columns.size()) {
+      return job.resultFile;
+    }
+    Path target = cacheDir.resolve(job.hash + projectionSuffix(columns) + ".ndjson");
+    if (Files.exists(target)) {
+      return target;
+    }
+    synchronized (job) {
+      if (Files.exists(target)) {
+        return target;
+      }
+      try {
+        Path tmp = cacheDir.resolve("extract-" + job.id + ".cols.tmp");
+        try (BufferedReader reader = Files.newBufferedReader(
+                 job.resultFile, StandardCharsets.UTF_8);
+             BufferedWriter writer = Files.newBufferedWriter(
+                 tmp, StandardCharsets.UTF_8)) {
+          String line;
+          while ((line = reader.readLine()) != null) {
+            JsonNode row = mapper.readTree(line);
+            ObjectNode subset = mapper.createObjectNode();
+            for (String column : columns) {
+              subset.set(column, row.get(column));
+            }
+            writer.write(mapper.writeValueAsString(subset));
+            writer.newLine();
+          }
+        }
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        return target;
+      } catch (Exception e) {
+        throw new IllegalStateException("Projection write failed", e);
+      }
+    }
+  }
+
+  /** Arrow result subset to `columns`; see resultFile(jobId, columns). */
+  public Path arrowFile(String jobId, boolean compressLz4, List<String> columns) {
+    Job job = doneJob(jobId);
+    if (job == null) {
+      return null;
+    }
+    if (columns == null || columns.size() == job.columns.size()) {
+      return arrowFile(jobId, compressLz4);
+    }
+    Path target = cacheDir.resolve(job.hash + projectionSuffix(columns)
+        + (compressLz4 ? ".arrow.lz4" : ".arrow"));
+    if (Files.exists(target)) {
+      return target;
+    }
+    synchronized (job) {
+      if (Files.exists(target)) {
+        return target;
+      }
+      try {
+        List<ArrowExtractWriter.Column> subset = job.columns.stream()
+            .filter(c -> columns.contains(c.name())).toList();
+        Map<String, Map<String, Integer>> dictionaries = new HashMap<>();
+        for (String column : columns) {
+          Map<String, Integer> dictionary = job.dictionaries.get(column);
+          if (dictionary != null) {
+            dictionaries.put(column, dictionary);
+          }
+        }
+        Path tmp = cacheDir.resolve("extract-" + job.id + ".cols.arrow.tmp");
+        ArrowExtractWriter.write(job.resultFile, tmp, subset, dictionaries,
+            new ArrowExtractWriter.Options(arrowBatchSize, compressLz4));
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        return target;
+      } catch (Exception e) {
+        throw new IllegalStateException("Arrow projection write failed", e);
       }
     }
   }

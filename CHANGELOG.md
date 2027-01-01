@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Projection pushdown: ColumnarTable known-schema vs loaded columns
+  (`knownFieldNames`, `withKnownFields`, `selectColumns`,
+  `appendColumn`, `mergeColumns`, `missingFields`), diagnostic
+  CC032 for known-but-unloaded fields (CC010 stays unknown), known
+  schema in worker serialization. BFF `?columns=A,B,C` on NDJSON +
+  Arrow downloads (whitelist-validated, lazy subset cache, X-Columns
+  header). Measured 100k x 100 cols, subset 10 cols: 20.8 MB vs
+  206 MB bytes, parse 0.63 s vs 7.7 s, columnar 5.4 MB vs 60.8 MB
+  (docs/arrow-k8s.md). Demo: projection subset/late-fetch toggle,
+  rollup hit display, Arrow+LZ4 measured table.
+
 - Arrow wins completed: BFF LZ4_FRAME IPC compression
   (`?compress=lz4|none`, default lz4, lazy variant cache),
   65,536-row batches (`cubecat.arrow.batch-size`); frontend

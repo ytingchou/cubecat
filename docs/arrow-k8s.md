@@ -28,6 +28,7 @@ GET  /api/queries/{jobId}         → {status, rows, cached}
 GET  /api/queries/{jobId}/result  → NDJSON (gzip)
 GET  /api/queries/{jobId}/arrow?compress=lz4|none
                                   → Arrow IPC stream (default lz4)
+     both downloads accept ?columns=A,B,C (projection pushdown)
      content-type: application/vnd.apache.arrow.stream
 ```
 
@@ -165,6 +166,42 @@ ship LZ4. Parse-wise Arrow now wins decisively because conversion
 is memcpy-shaped, not per-cell. The 300 MB-class win remains
 avoiding JSON parse of the full payload in the browser main thread
 (Worker + streaming either way).
+
+## Projection pushdown (column-level fetch)
+
+A 100-column extract rarely pivots all 100 columns at once. Both
+download endpoints accept `?columns=REGION,TXN_MONTH,PRICE`:
+
+- Names are whitelist-validated against the extract's own schema
+  (ResultSetMetaData labels) — never concatenated into SQL; unknown
+  names get HTTP 400. The expensive SQL does not re-run: subsets are
+  written lazily from the cached result file and cached beside it
+  (`.cols-<hash>.ndjson` / `.cols-<hash>.arrow.lz4`).
+- Response header `X-Columns` lists what was actually sent.
+- Frontend flow: load dimensions + common measures first, declare
+  the full schema with `table.withKnownFields(allFields)`, and when
+  the user drags in an unloaded field, fetch just that column chunk
+  (`?columns=PROFIT`) and `table.mergeColumns(chunk)` — row-aligned,
+  no full refetch. A spec referencing a known-but-unloaded field
+  fails validation with diagnostic **CC032** (hint includes the
+  fetch), distinct from CC010 unknown field, so hosts and AI agents
+  fetch-and-merge instead of "fixing" the spec.
+
+Measured (2027-01-02, Node, synthetic 100,000 rows × 100 columns:
+24 text dims + month + 35 ints + 40 NUMBER(20,6) decimal strings,
+NDJSON uncompressed, parse median of 3):
+
+| | bytes | parse | columnar |
+| --- | ---: | ---: | ---: |
+| Full 100 cols | 206,055,254 | ~7,736 ms | 60.77 MB |
+| Subset 10 cols | 20,770,434 | ~634 ms | 5.39 MB |
+| Late chunk 1 col | 2,688,580 | ~125 ms | 0.76 MB |
+
+Subset load is ~10x fewer bytes, ~12x faster parse, ~11x less
+retained memory; the late chunk then merges and pivots with exact
+decimal totals. BFF demo check (2,517 rows): subset
+`REGION,PRICE` NDJSON 104,610 B vs full 1,536,858 B; Arrow+LZ4
+17,232 B vs 192,872 B; unknown column → HTTP 400.
 
 ## Not verified here
 

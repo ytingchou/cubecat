@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   PivotEngine,
+  RollupCache,
   TableBuilder,
   drillThrough,
   exportCsv,
@@ -66,18 +67,41 @@ export function PivotDemo() {
   const [showPrefilter, setShowPrefilter] = useState(false);
   const [topOthers, setTopOthers] = useState(true);
   const [filters, setFilters] = useState<FilterSpec[]>([]);
+  // Projection pushdown demo: start from a column subset (dimensions
+  // + Sales), late-fetch Profit/Units and mergeColumns() them in.
+  const [projection, setProjection] = useState<"full" | "subset" | "merged">("full");
+  const [rollupInfo, setRollupInfo] = useState("rollup: —");
+  const rollup = useMemo(
+    () => new RollupCache({ dataVersion: "demo-50k-v1", namespace: "cubecat-demo" }),
+    [],
+  );
+  const loadedTable = useMemo(() => {
+    if (projection === "full") return table;
+    const subset = table
+      .selectColumns(["Region", "Category", "Channel", "Quarter", "Sales"])
+      .withKnownFields(table.fieldNames);
+    return projection === "subset"
+      ? subset
+      : subset.mergeColumns(table.selectColumns(["Profit", "Units"]));
+  }, [table, projection]);
   const [drill, setDrill] = useState<{ title: string; total: number; rows: Array<Record<string, unknown>> } | null>(null);
-  const engine = useMemo(() => new PivotEngine(table), [table]);
+  const engine = useMemo(() => new PivotEngine(loadedTable), [loadedTable]);
 
   const effectiveSpec: PivotSpec = {
     ...spec,
-    values: spec.values.map((v) => ({ ...v, showAs })),
+    rows: spec.rows.filter((f) => loadedTable.isLoaded(f)),
+    columns: spec.columns.filter((f) => loadedTable.isLoaded(f)),
+    values: spec.values
+      .filter((v) => loadedTable.isLoaded(v.field))
+      .map((v) => ({ ...v, showAs })),
     ...(topN > 0 ? { topN, topNOthers: topOthers } : {}),
     ...(subtotals ? { subtotals: true } : {}),
-    ...(margin
+    ...(margin && loadedTable.isLoaded("Profit")
       ? { calculatedFields: [{ name: "Margin %", expression: "Profit / Sales" }] }
       : {}),
-    ...(filters.length ? { filters } : {}),
+    ...(filters.filter((f) => loadedTable.isLoaded(f.field)).length
+      ? { filters: filters.filter((f) => loadedTable.isLoaded(f.field)) }
+      : {}),
   };
   const result = useMemo(
     () => engine.pivot(effectiveSpec),
@@ -85,10 +109,29 @@ export function PivotDemo() {
     [engine, JSON.stringify(effectiveSpec)],
   );
 
+  // Rollup cache: same spec again = hit (OPFS-persistent in Chrome).
+  useEffect(() => {
+    let live = true;
+    const started = performance.now();
+    void rollup.getOrCompute(effectiveSpec, () => result).then(({ cached }) => {
+      if (!live) return;
+      setRollupInfo(
+        `rollup: ${cached ? "HIT" : "miss (stored)"} in ${(performance.now() - started).toFixed(1)} ms · ` +
+          `${rollup.stats.hits} hits / ${rollup.stats.misses} misses · ` +
+          (rollup.stats.persistent ? "OPFS persistent" : "memory fallback"),
+      );
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rollup, JSON.stringify(effectiveSpec)]);
+
   return (
     <div>
       <p>
-        50,000 sales rows in {(table.memoryBytes() / 1024).toFixed(0)} KB
+        50,000 sales rows in {(loadedTable.memoryBytes() / 1024).toFixed(0)} KB
+        loaded ({loadedTable.fieldNames.length}/{loadedTable.knownFieldNames.length} columns)
         columnar. Drag fields between areas, switch show-as, or limit Top N —
         every change re-aggregates in{" "}
         <strong>{result.stats.computeMs.toFixed(1)} ms</strong>.
@@ -194,6 +237,48 @@ export function PivotDemo() {
           {engine.stats.cacheHits} cache hits · double-click a cell to drill through
         </span>
       </div>
+      <div style={{ display: "flex", gap: 12, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
+        <span>
+          Projection:{" "}
+          <button onClick={() => setProjection("subset")} disabled={projection !== "full"}>
+            Load subset (5/7 cols)
+          </button>{" "}
+          <button onClick={() => setProjection("merged")} disabled={projection !== "subset"}>
+            Late-fetch Profit+Units (?columns=Profit,Units)
+          </button>{" "}
+          <button onClick={() => setProjection("full")} disabled={projection === "full"}>
+            Full table
+          </button>
+        </span>
+        <span style={{ color: "#64748b" }}>{rollupInfo}</span>
+      </div>
+      <details style={{ marginBottom: 12 }}>
+        <summary>Arrow+LZ4 vs NDJSON (measured, BFF 6,373×26, Node)</summary>
+        <table style={{ borderCollapse: "collapse", fontSize: 13, marginTop: 8 }}>
+          <thead>
+            <tr>
+              {["Format", "Bytes", "Frontend parse"].map((h) => (
+                <th key={h} style={{ borderBottom: "2px solid #cbd5e1", padding: "4px 10px", textAlign: "left" }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              ["NDJSON", "3,896,884", "~230–300 ms"],
+              ["NDJSON + gzip", "528,867", "~240–250 ms"],
+              ["Arrow IPC", "1,586,040", "~6–18 ms"],
+              ["Arrow IPC + LZ4_FRAME", "442,992", "~17–21 ms"],
+              ["Projection 10/100 cols (100k rows, NDJSON)", "20.8 MB vs 206 MB full", "0.63 s vs 7.7 s · 5.4 MB vs 60.8 MB columnar"],
+            ].map((row) => (
+              <tr key={row[0]}>
+                {row.map((cell) => (
+                  <td key={cell} style={{ borderBottom: "1px solid #e2e8f0", padding: "4px 10px" }}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
       <PivotSlicers
         fields={[
           { name: "Channel", members: ["Online", "Retail", "Partner", "Direct"] },
@@ -203,10 +288,10 @@ export function PivotDemo() {
         onChange={setFilters}
       />
       <div style={{ height: 12 }} />
-      <PivotFilterBar fields={table.describe()} filters={filters} onChange={setFilters} />
+      <PivotFilterBar fields={loadedTable.describe()} filters={filters} onChange={setFilters} />
       <div style={{ height: 12 }} />
       <PivotDesigner
-        fields={table.describe()}
+        fields={loadedTable.describe()}
         spec={spec}
         onChange={setSpec}
         fieldGroups={[
@@ -216,7 +301,7 @@ export function PivotDemo() {
       />
       {showPrefilter && (
         <PrefilterDialog
-          fields={table.describe().map((f) => f.name)}
+          fields={loadedTable.describe().map((f) => f.name)}
           filters={filters}
           onChange={setFilters}
           onClose={() => setShowPrefilter(false)}
@@ -251,7 +336,7 @@ export function PivotDemo() {
         conditionalFormat={conditional === "none" ? undefined : conditional}
         onDrillThrough={(row, column) => {
           const rowKey = result.rowKeys[row] ?? [];
-          const detail = drillThrough(table, effectiveSpec, rowKey, [], 20);
+          const detail = drillThrough(loadedTable, effectiveSpec, rowKey, [], 20);
           setDrill({
             title: rowKey.filter(Boolean).join(" / "),
             total: detail.total,

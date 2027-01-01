@@ -49,12 +49,29 @@ export interface Column {
 export class ColumnarTable {
   readonly rowCount: number;
   readonly columns: ReadonlyMap<string, Column>;
+  /** Loaded fields only — what pivot() can use right now. */
   readonly fieldNames: readonly string[];
+  /**
+   * Full extract schema when known (projection pushdown): fields the
+   * backend can supply on demand, including ones not loaded yet.
+   * Equals fieldNames for a fully-loaded table.
+   */
+  readonly knownFieldNames: readonly string[];
 
-  private constructor(rowCount: number, columns: Map<string, Column>) {
+  private constructor(
+    rowCount: number,
+    columns: Map<string, Column>,
+    knownFieldNames?: readonly string[],
+  ) {
     this.rowCount = rowCount;
     this.columns = columns;
     this.fieldNames = [...columns.keys()];
+    // Known schema always covers loaded fields, order-stable, deduped.
+    const known = [...(knownFieldNames ?? [])];
+    for (const name of this.fieldNames) {
+      if (!known.includes(name)) known.push(name);
+    }
+    this.knownFieldNames = [...new Set(known)];
   }
 
   static fromRows(
@@ -93,15 +110,112 @@ export class ColumnarTable {
   static fromEncodedColumns(
     rowCount: number,
     columns: Map<string, Column>,
+    knownFieldNames?: readonly string[],
   ): ColumnarTable {
-    return new ColumnarTable(rowCount, columns);
+    return new ColumnarTable(rowCount, columns, knownFieldNames);
+  }
+
+  /**
+   * Declare the full extract schema without loading every column
+   * (projection pushdown): pivot diagnostics can then distinguish
+   * "fetch this column" (CC032) from "no such field" (CC010).
+   */
+  withKnownFields(knownFieldNames: readonly string[]): ColumnarTable {
+    return new ColumnarTable(
+      this.rowCount,
+      new Map(this.columns),
+      knownFieldNames,
+    );
+  }
+
+  /** True when the field is in the known schema (loaded or not). */
+  isKnownField(name: string): boolean {
+    return this.knownFieldNames.includes(name);
+  }
+
+  /** True when the field's data is actually in memory. */
+  isLoaded(name: string): boolean {
+    return this.columns.has(name);
+  }
+
+  /** Known-but-not-loaded fields among `fields`, in request order. */
+  missingFields(fields: Iterable<string>): string[] {
+    const out: string[] = [];
+    for (const field of fields) {
+      if (field !== "*" && !this.columns.has(field) && !out.includes(field)) {
+        out.push(field);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Column subset view (shares encoded columns, no copy). The known
+   * schema is preserved so dropped columns can be re-fetched later.
+   */
+  selectColumns(names: readonly string[]): ColumnarTable {
+    const columns = new Map<string, Column>();
+    for (const name of names) columns.set(name, this.column(name));
+    return new ColumnarTable(this.rowCount, columns, this.knownFieldNames);
+  }
+
+  /**
+   * Append (or replace) one column from raw values or an encoded
+   * Column — the late-fetch half of projection pushdown. Returns a
+   * new table; existing encoded columns are shared, not copied.
+   */
+  appendColumn(
+    name: string,
+    values: readonly unknown[] | Column,
+  ): ColumnarTable {
+    if (Array.isArray(values) && values.length !== this.rowCount) {
+      throw new Error(
+        `Column "${name}" has ${values.length} values, expected ${this.rowCount}.`,
+      );
+    }
+    const column: Column = Array.isArray(values)
+      ? encodeColumn(name, this.rowCount, (i) => values[i])
+      : (values as Column);
+    return this.mergeColumns([column]);
+  }
+
+  /**
+   * Merge late-fetched columns into a new table. Accepts another
+   * ColumnarTable (e.g. a one-column Arrow extract) or encoded
+   * columns. Row counts must match — column chunks are row-aligned
+   * slices of the same extract, never a join. Same-name columns are
+   * replaced (refresh), known schemas are unioned.
+   */
+  mergeColumns(
+    source: ColumnarTable | Iterable<Column>,
+  ): ColumnarTable {
+    const incoming =
+      source instanceof ColumnarTable ? source.columns.values() : source;
+    const columns = new Map(this.columns);
+    for (const column of incoming) {
+      const length =
+        column.codes.length > 0 ? column.codes.length : column.values.length;
+      if (length !== this.rowCount && this.rowCount > 0) {
+        throw new Error(
+          `Column "${column.name}" has ${length} rows, expected ${this.rowCount} (column chunks must be row-aligned).`,
+        );
+      }
+      columns.set(column.name, column);
+    }
+    const known =
+      source instanceof ColumnarTable
+        ? [...this.knownFieldNames, ...source.knownFieldNames]
+        : this.knownFieldNames;
+    return new ColumnarTable(this.rowCount, columns, known);
   }
 
   column(name: string): Column {
     const col = this.columns.get(name);
     if (!col) {
       throw new Error(
-        `Unknown field "${name}". Available: ${this.fieldNames.join(", ")}`,
+        this.isKnownField(name)
+          ? `[CC032] Field "${name}" is known but not loaded (projection pushdown). Fetch it (e.g. ?columns=${name}) and mergeColumns() it in. Loaded: ${this.fieldNames.join(", ")}`
+          : `Unknown field "${name}". Available: ${this.fieldNames.join(", ")}`,
       );
     }
     return col;

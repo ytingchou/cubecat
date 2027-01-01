@@ -2,6 +2,7 @@ package io.cubecat.example;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /**
@@ -50,13 +52,26 @@ public class QueryController {
         : ResponseEntity.ok(view);
   }
 
+  /**
+   * NDJSON result. ?columns=REGION,PRICE subsets to those columns
+   * (projection pushdown: fetch dimensions + common measures first,
+   * late-fetch the rest and mergeColumns() client-side). Names are
+   * whitelist-validated against the extract schema, never SQL.
+   */
   @GetMapping(value = "/{jobId}/result", produces = "application/x-ndjson")
   public ResponseEntity<StreamingResponseBody> result(
-      @PathVariable String jobId) {
+      @PathVariable String jobId,
+      @RequestParam(required = false) String columns) {
     if (!jobs.exists(jobId)) {
       return ResponseEntity.notFound().build();
     }
-    Path file = jobs.resultFile(jobId);
+    List<String> projection;
+    try {
+      projection = jobs.projection(jobId, columns);
+    } catch (IllegalArgumentException e) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+    Path file = jobs.resultFile(jobId, projection);
     if (file == null) {
       return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
@@ -68,6 +83,9 @@ public class QueryController {
             "attachment; filename=\"extract-" + jobId + ".ndjson\"")
         .header("X-Row-Count", String.valueOf(view.rows()))
         .header("X-Cached", String.valueOf(view.cached()))
+        .header("X-Columns", projection == null
+            ? String.join(",", jobs.columnNames(jobId))
+            : String.join(",", projection))
         .body(body);
   }
 
@@ -85,7 +103,8 @@ public class QueryController {
       produces = "application/vnd.apache.arrow.stream")
   public ResponseEntity<StreamingResponseBody> arrow(
       @PathVariable String jobId,
-      @RequestParam(required = false) String compress) {
+      @RequestParam(required = false) String compress,
+      @RequestParam(required = false) String columns) {
     if (!jobs.exists(jobId)) {
       return ResponseEntity.notFound().build();
     }
@@ -99,7 +118,13 @@ public class QueryController {
     } else {
       return ResponseEntity.badRequest().build();
     }
-    Path file = jobs.arrowFile(jobId, compressLz4);
+    List<String> projection;
+    try {
+      projection = jobs.projection(jobId, columns);
+    } catch (IllegalArgumentException e) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+    Path file = jobs.arrowFile(jobId, compressLz4, projection);
     if (file == null) {
       return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
@@ -114,6 +139,9 @@ public class QueryController {
         .header("X-Cached", String.valueOf(view.cached()))
         .header("X-Arrow-Compression", compressLz4 ? "lz4" : "none")
         .header("X-Arrow-Batch-Size", String.valueOf(jobs.arrowBatchSize()))
+        .header("X-Columns", projection == null
+            ? String.join(",", jobs.columnNames(jobId))
+            : String.join(",", projection))
         .body(body);
   }
 }

@@ -40,6 +40,13 @@ curl -s localhost:8080/api/queries/<jobId>/result | head -2
 #  LZ4_FRAME compression by default; ?compress=none to disable)
 curl -s localhost:8080/api/queries/<jobId>/arrow -o extract.arrow
 curl -s "localhost:8080/api/queries/<jobId>/arrow?compress=none" -o extract-plain.arrow
+
+# Projection pushdown: only these columns (whitelist-validated
+# against the extract schema, unknown name -> HTTP 400; subsets are
+# cached beside the full result, SQL never re-runs). Load dimensions
+# + common measures first, late-fetch the rest and mergeColumns().
+curl -s "localhost:8080/api/queries/<jobId>/arrow?columns=REGION,TXN_MONTH,PRICE" -o subset.arrow
+curl -s "localhost:8080/api/queries/<jobId>/result?columns=REGION,PRICE" | head -2
 ```
 
 Compare both formats (bytes, Node parse time, exact-total check)
