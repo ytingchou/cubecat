@@ -221,25 +221,103 @@ def stream_direct():
                              "X-Columns": ",".join(cols or FIELDS)})
 
 
+DECIMAL_FIELDS = set(PRICING + COSTS + ["PRICE", "COST"])
+DIM_FIELDS = set(DIMS + ["TXN_MONTH"])
+
+
+def arrow_schema(pa, columns):
+    fields = []
+    for c in columns:
+        if c in DIM_FIELDS:
+            fields.append(pa.field(c, pa.dictionary(index_type=pa.int32(),
+                                                     value_type=pa.string())))
+        elif c in DECIMAL_FIELDS:
+            # Oracle NUMBER(20,6) -> Decimal128(20,6): exact, no float.
+            fields.append(pa.field(c, pa.decimal128(20, 6)))
+        else:
+            fields.append(pa.field(c, pa.int64()))
+    return pa.schema(fields)
+
+
+def arrow_ipc_stream(params, columns, batch_size=16_384):
+    """Yield Arrow IPC (LZ4) bytes batch by batch; O(batch) memory.
+
+    Same contract as the Java BFF: dictionary dimensions,
+    Decimal128(20,6) measures, 16,384-row batches (Python row lists are heavy; Java BFF uses 65,536) so the frontend
+    adopts typed arrays instead of converting row by row.
+    """
+    import pyarrow as pa
+    import pyarrow.ipc as ipc
+    from decimal import Decimal
+
+    cols = columns or FIELDS
+    schema = arrow_schema(pa, cols)
+    sink = io.BytesIO()
+    options = ipc.IpcWriteOptions(compression="lz4")
+    writer = ipc.new_stream(sink, schema, options=options)
+
+    def drain():
+        data = sink.getvalue()
+        sink.seek(0)
+        sink.truncate(0)
+        return data
+
+    batch: dict[str, list] = {c: [] for c in cols}
+    count = 0
+
+    def flush():
+        arrays = []
+        for c in cols:
+            values = batch[c]
+            if c in DIM_FIELDS:
+                arrays.append(pa.array(values, type=pa.string()).dictionary_encode())
+            elif c in DECIMAL_FIELDS:
+                arrays.append(pa.array([Decimal(v) for v in values],
+                                       type=pa.decimal128(20, 6)))
+            else:
+                arrays.append(pa.array(values, type=pa.int64()))
+        writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=schema))
+        for c in cols:
+            batch[c] = []
+
+    for row in source_rows(params):
+        for c in cols:
+            batch[c].append(row.get(c))
+        count += 1
+        if count >= batch_size:
+            flush()
+            count = 0
+            data = drain()
+            if data:
+                yield data
+    if count:
+        flush()
+    writer.close()
+    data = drain()
+    if data:
+        yield data
+
+
 @app.get("/api/arrow")
 def arrow_stream():
-    """Optional Arrow IPC + LZ4 (needs pyarrow; see requirements)."""
+    """Arrow IPC + LZ4 stream: ?rows=170000&columns=A,B&region=North"""
     try:
-        import pyarrow as pa
-        import pyarrow.ipc as ipc
+        import pyarrow  # noqa: F401
     except ImportError:
         return jsonify(
             error="pyarrow not installed; Arrow endpoint is optional. "
                   "pip install pyarrow to enable."), 501
     rows = int(request.args.get("rows", 100_000))
-    batch_rows = list(simulated_rows(rows))
-    table = pa.Table.from_pylist(batch_rows)
-    sink = io.BytesIO()
-    options = ipc.IpcWriteOptions(compression="lz4")
-    with ipc.new_stream(sink, table.schema, options=options) as writer:
-        writer.write_table(table)
-    return Response(sink.getvalue(),
-                    mimetype="application/vnd.apache.arrow.stream")
+    columns = request.args.get("columns")
+    cols = columns.split(",") if columns else None
+    if cols:
+        bad = [c for c in cols if c not in FIELDS]
+        if bad:
+            return jsonify(error=f"unknown columns: {bad}"), 400
+    params = {"rows": rows, "region": request.args.get("region")}
+    return Response(arrow_ipc_stream(params, cols),
+                    mimetype="application/vnd.apache.arrow.stream",
+                    headers={"X-Columns": ",".join(cols or FIELDS)})
 
 
 @app.get("/healthz")

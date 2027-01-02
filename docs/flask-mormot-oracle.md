@@ -77,14 +77,49 @@ Flask simulator, 170,000 rows × 102 columns:
 Exactness check: PRICE grand total over 20,000 rows —
 Python `Decimal` 29,941,910.330000 = CubeCat `exactText`
 29,941,910.33. Job/projection/400-on-unknown-column and the
-optional Arrow 501 (pyarrow absent) were exercised live.
+Arrow endpoint exercised live with pyarrow 27.
 
 Honest reading: at 200–300 MB pre-gzip, parse+encode (~16 s Node)
 is the user-visible cost, paid once per extract, ideally in a
 Worker with progress; after that, pivot and scroll are fast.
 Projection (`?columns=`) and the job cache are the levers that
-avoid paying it repeatedly. Arrow+LZ4 (optional pyarrow) cuts
-both wire bytes and parse where the backend can produce it.
+avoid paying it repeatedly.
+
+## Arrow path (pyarrow, measured 2027-01-02)
+
+Yes — Python gets the same Arrow win as Java. `GET /api/arrow`
+streams Arrow IPC + LZ4 from pyarrow RecordBatches (dictionary
+dimensions, `decimal128(20,6)` measures, int64), batch by batch,
+`?columns=` projection included. Same 170,000 × 102 shape:
+
+| | NDJSON+gzip | Arrow+LZ4 |
+| --- | ---: | ---: |
+| Wire bytes | 71.7 MB | **68.1 MB** |
+| Flask stream time | 32.2 s | **12.7 s** |
+| Flask RSS peak | ~207 MB* | ~307 MB |
+| Frontend parse (Node) | 16.2 s | **~2.1 s** |
+| Columnar retained | 81.2 MB | 103.9 MB |
+| Pivot | ~120–200 ms | ~98 ms |
+
+*RSS baseline includes the pyarrow import (~170 MB); NDJSON-only
+Flask was ~33 MB. Batch size is 16,384 rows (Python row lists are
+heavy; the Java BFF uses 65,536 typed vectors). Exactness: PRICE
+grand total Python `Decimal` 254,620,836.805000 = CubeCat
+`exactText` 254,620,836.805.
+
+pyarrow vs Java arrow-vector: same IPC/LZ4/Decimal128 semantics,
+frontend `@cubecat/arrow` reads both identically (its bundled LZ4
+decoder covers pyarrow frames — verified here). Differences are
+ergonomic: Java fills typed vectors from JDBC directly; Python
+builds batches from row dicts, so the mORMot→Flask leg matters —
+if mORMot returns NDJSON, Flask pays dict materialization per row
+before Arrow encoding (still net faster above, generation-bound).
+If Flask can reach Oracle directly, `oracledb`
+`fetch_arrow_all()` / `fetch_arrow_batches()` produce Arrow
+batches with no row objects at all — the fastest Python path,
+skipping mORMot for the extract leg. Decimal128 mapping:
+Oracle `NUMBER(20,6)` → `pa.decimal128(20,6)`, values as Python
+`Decimal` (never float).
 
 ## Not verified
 

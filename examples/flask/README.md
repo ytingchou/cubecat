@@ -40,7 +40,7 @@ strings). With it set, rows stream from
 | `GET /api/queries/<id>/result` | Gzipped NDJSON stream (file cache) |
 | `GET /api/stream?rows=170000` | Direct stream; 170k × 102 cols ≈ 250 MB pre-gzip |
 | `GET /api/stream?columns=DIM_00,TXN_MONTH,PRICE,COST` | Projection pushdown |
-| `GET /api/arrow?rows=100000` | Arrow IPC + LZ4 (optional `pyarrow`, else 501) |
+| `GET /api/arrow?rows=100000` | Arrow IPC + LZ4 stream (pyarrow; `?columns=` supported) |
 | `GET /healthz` | Liveness + mode |
 
 Frontend: `examples/nextjs/app/flask-bench` fetches the stream,
