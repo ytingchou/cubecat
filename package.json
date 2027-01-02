@@ -2,7 +2,7 @@
   "description": "CubeCat — the open-source pivot grid that out-pivots Excel. Columnar, virtualized, AI-agent native.",
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "@types/node": "^22.10.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.0.0",
     "apache-arrow": "^21.2.0",
     "eslint": "^9.17.0",
