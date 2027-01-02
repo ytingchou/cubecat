@@ -9,6 +9,7 @@
     "@cubecat/core": "file:../../packages/core",
     "@cubecat/next": "file:../../packages/next",
     "@cubecat/react": "file:../../packages/react",
+    "ag-grid-community": "^33.3.2",
     "next": "^15.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

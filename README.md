@@ -1,6 +1,6 @@
 # CubeCat
 
-**Live demo:** https://ytingchou.github.io/cubecat/ · **Benchmarks:** [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · **Delphi migration:** [docs/migration-delphi-devexpress.md](docs/migration-delphi-devexpress.md) 🐱📊
+**Live demo:** https://ytingchou.github.io/cubecat/ · **Benchmarks:** [docs/BENCHMARKS.md](docs/BENCHMARKS.md) (incl. real-Chrome vs AG Grid Community: ~7.4x less JS heap at 170k x 100 cols, 60 fps pivot scroll; AG Grid loads faster) · **Delphi migration:** [docs/migration-delphi-devexpress.md](docs/migration-delphi-devexpress.md) 🐱📊
 
 **The open-source pivot grid that out-pivots Excel.**
 

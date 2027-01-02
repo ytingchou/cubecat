@@ -155,3 +155,77 @@ layer; OPFS hit adds file read, unmeasured in Node).
 Canvas dirty diff: 81x13 result diff 0.023 ms median; one changed
 cell = 4 changed cells in tight rects (cell + totals), repaint
 clips to those rects instead of the viewport.
+
+## Real Chrome head-to-head vs AG Grid Community (2027-01-02)
+
+Method: Playwright headless Chromium 161.0.8219.4 (headless-shell),
+page `/vs-aggrid` in the Next.js example, driven by
+`bench-compare/chrome/run.mjs`; raw output in
+`bench-compare/chrome/results.json`. Identical deterministic
+dataset for both engines: Oracle-shaped **100 columns** (24 text
+dimensions + TXN_MONTH + 35 ints + 40 NUMBER(20,6) decimal-text
+measures), tiers of 50k and 170k rows, 3 rounds each, fresh page
+per round, medians below. Generation untimed. Heap =
+`performance.memory.usedJSHeapSize` with
+`--enable-precise-memory-info`, read after dropping the source row
+arrays and forcing GC (`--expose-gc`); baseline ~2.9 MB. Scroll =
+3 s programmatic sweep of each grid's own viewport, rAF frames +
+longtask observer. Shared/cloud CPU: absolute times ±20%.
+
+AG Grid is **Community 33.3.2**. Pivot mode, row grouping and
+aggregation are Enterprise features and are not in the Community
+package, so AG Grid's side is load + render + full-column sort +
+scroll of the **raw rows**; CubeCat's side is ingest + pivot
+(REGION x PRODUCT_LINE by TXN_MONTH, sum PRICE/COST, outer
+headers, 81x50 result) + Canvas render + scroll of the pivot
+result + change-dimension re-pivot. No Enterprise trial licence
+was used. The scroll views therefore differ by design (pivot
+result vs 170k raw rows) — that asymmetry is the product
+difference, but it means scroll fps is not a like-for-like
+renderer comparison.
+
+| 170k rows x 100 cols | CubeCat | AG Grid Community |
+|---|---:|---:|
+| Ingest / load+render | 4,621 ms | **1,870 ms** |
+| Pivot (CubeCat) / sort PRICE desc (AG Grid) | 97 ms | 142 ms |
+| Change-dimension re-pivot | 133 ms | — (Enterprise) |
+| JS heap after load (delta vs baseline) | **94.8 MB (+91.9)** | 706.0 MB (+703.1) |
+| DOM nodes | **31** | 644 |
+| Scroll fps / worst frame | **60 / 16.8 ms** | 31.3 / 83.4 ms |
+| Long tasks during scroll | **0** | 4 (max 93 ms) |
+
+| 50k rows x 100 cols | CubeCat | AG Grid Community |
+|---|---:|---:|
+| Ingest / load+render | 1,350 ms | **592 ms** |
+| Pivot / sort | 57 ms | 63 ms |
+| Change-dimension re-pivot | 66 ms | — |
+| JS heap after load (delta) | **30.6 MB (+27.6)** | 213.4 MB (+210.4) |
+| DOM nodes | **31** | 644 |
+| Scroll fps / worst frame | **60 / 16.8 ms** | 32.3 / 83.4 ms |
+| Long tasks during scroll | **0** | 7 (max 78 ms) |
+
+Honest reading:
+
+- **Memory: CubeCat ~7.4x less heap at 170k rows** (94.8 vs
+  706.0 MB), ~7x at 50k. CubeCat heap tracks its columnar size
+  (91.6 MB accounted); AG Grid retains a RowNode + row object per
+  row across 100 columns. This is the main "Chrome feels slow"
+  factor: a ~700 MB heap means major-GC pauses on top of work.
+- **Scroll: CubeCat holds 60 fps with zero long tasks** scrolling
+  its pivot result on Canvas (31 DOM nodes). AG Grid scrolling
+  170k raw rows runs ~31 fps with 83 ms worst frames — real, but
+  it is scrolling a far larger view; an Enterprise pivot view
+  would scroll a small result too (its heap would still hold the
+  raw rows). Do not quote the fps ratio as a renderer benchmark.
+- **Where AG Grid wins: initial load.** Objectifying rows +
+  grid load/render (1,870 ms) beats CubeCat ingest (4,621 ms) at
+  170k, because CubeCat parses 40 exact-decimal text columns and
+  dictionary-encodes 100 columns, while AG Grid stores the
+  strings as-is. The Arrow+LZ4 path (see above) is the answer
+  when ingest time matters; this bench deliberately used the
+  row-array path for both. AG Grid's sort is also respectable
+  (142 ms at 170k).
+- Neither engine crashed or timed out at either tier; all 12
+  rounds completed. Headless-shell Chromium on shared CPU —
+  a desktop Chrome with GPU compositing will scroll both
+  smoother; heap and DOM ratios are the transferable figures.
