@@ -22,18 +22,15 @@ node-only. The only added devDependency is `jsdom`; there is no
 @testing-library — `e2e/helpers.tsx` holds the small render/event
 helpers.
 
-## Why not Playwright (yet)
+## Playwright (real browser)
 
-Checked on the development machine: no system Chrome/Chromium on
-`PATH`, and the `playwright` package is not installed (a Playwright
-browser build does exist in `~/.cache/ms-playwright`, but without the
-driver package and a served app it cannot be driven). Adding
-Playwright properly means a new devDependency, a browser download in
-CI (~150 MB), version coupling between the package and the cached
-browser revision, and a harness app to serve (the Next.js example or a
-dedicated fixture page). That cost was not justified for the
-interaction coverage needed now, which jsdom covers deterministically
-and fast.
+Real-browser coverage now lives in `../e2e-playwright/`
+(`npm run test:e2e:browser`, headless Chromium against the Next.js
+example). These jsdom tests remain the fast, deterministic layer;
+Playwright covers real layout, native drag-and-drop events,
+downloads, and console-error freedom. See
+`../e2e-playwright/README.md` for setup and the browser-download
+workaround used on the development VM.
 
 ## What jsdom cannot verify
 
@@ -45,19 +42,3 @@ and fast.
 - Clipboard, focus visibility, and browser-specific keyboard behaviour.
 - Performance at 300 MB scale — that stays with `npm run bench` and
   manual browser checks.
-
-## Upgrading to Playwright
-
-1. `npm install -D @playwright/test` and
-   `npx playwright install chromium` (pin the version so CI downloads
-   the matching browser revision; locally, `launchOptions.executablePath`
-   can point at an existing `~/.cache/ms-playwright` build).
-2. Serve a harness page: reuse `examples/nextjs` (its PivotDemo wires
-   grid + designer + slicers) via Playwright's `webServer`, or add a
-   minimal Vite fixture under `e2e/harness/` that mounts the same
-   components with the fixture data from `e2e/helpers.tsx`.
-3. Port the interaction cases one-to-one — they were written against
-   user-visible labels/roles (`Filter region`, `Sort by region`,
-   `role="alert"`, member buttons) so they map directly to
-   `page.getByRole` / `getByLabel` locators. Keep the jsdom suite for
-   fast feedback; let Playwright own layout/scroll/canvas-pixel checks.

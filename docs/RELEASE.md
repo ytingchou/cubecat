@@ -67,9 +67,34 @@ personal token.
 
 ## Checklist
 
-- [ ] Version + peer ranges bumped, CHANGELOG written
-- [ ] `npm run verify` green, example build green
+- [x] Version + peer ranges bumped (1.0.0, 2027-01-02), CHANGELOG
+      finalized, release notes drafted
+      (docs/release-notes-v1.0.0.md)
+- [x] `npm run verify` green, example build green
+      (2027-01-02; also jsdom e2e 19, regression 22,
+      Playwright browser e2e 7)
 - [ ] Pushed to `main` (approval), remote head verified
 - [ ] Pages redeployed and links spot-checked (200s)
-- [ ] npm dry-run clean; publish only with owner authorization
-- [ ] Tag + GitHub Release created
+- [ ] **Name confirmed (manual, owner)**: "CubeCat" / `@cubecat`
+      scope is final — renaming after first publish is painful.
+- [ ] **npm scope authorized (manual, owner)**: owner's npm account
+      owns/creates the `@cubecat` scope, logged in with 2FA ready.
+- [ ] **CI workflow pasted (manual, once, owner)**: paste
+      `.github/workflows/ci.yml` via the GitHub web UI (the GitHub
+      App has no workflows permission); confirm the first CI run
+      is green on Node 20/22 before publishing.
+- [x] npm dry-run clean for all four packages (2027-01-02;
+      tarball contents checked: `dist` + README only, react
+      also `src/styles.css`)
+- [ ] Publish in dependency order **(manual, owner authorization)**:
+      core -> react -> next -> arrow. Never publish a partial set;
+      if a later package fails, fix and publish it before
+      announcing — peer ranges require `^1.0.0` siblings.
+- [ ] Post-publish verification in a clean environment:
+      `mkdir /tmp/smoke && cd /tmp/smoke && npm init -y &&
+      npm install @cubecat/core @cubecat/react @cubecat/next
+      @cubecat/arrow`, then a smoke script that builds a table,
+      pivots it, and imports the React/Next entry points; check
+      the npm registry pages show 1.0.0 for all four.
+- [ ] Tag `v1.0.0` + GitHub Release created from
+      docs/release-notes-v1.0.0.md **(manual)**

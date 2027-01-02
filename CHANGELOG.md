@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 — 2027-01-02 (API freeze, Arrow/projection, real-stack path)
+
+First stable release. PivotSpec v1 and the public package APIs are
+frozen under semver: breaking changes only in majors, and a breaking
+PivotSpec change bumps the spec `version` with a v1 reader kept for
+one major (docs/API-FREEZE.md, docs/API.md contracts).
+
+- VCL parity completed after 0.9.0: field groups in PivotDesigner
+  (drag bundles together), header sorting (click column header to
+  sort rows by measure, row-field header to sort by key) and header
+  filter dropdowns (member checklist) in PivotGrid, in-cell editor
+  types with validation (number min/max/custom, select), DOM
+  conditional formats dataBar/colorScale/iconSet at parity with
+  Canvas. Remaining vs DevExpress VCL: OLAP mode (deliberate
+  non-goal, ADR-0003) and print preview/report designer.
+- API freeze resolutions: `PivotOptions` exported, `onCellEdit`
+  value widened to `number | string`, PivotEngine LRU cache bound
+  (`maxEntries`, default 32), `parseJsonStream`/`parseNdjsonStream`
+  aliases, frozen contracts documented (rowKeys grand-total row,
+  exactText scope, worker-resident loads, measure-in-rows keys).
 
 - Projection pushdown: ColumnarTable known-schema vs loaded columns
   (`knownFieldNames`, `withKnownFields`, `selectColumns`,

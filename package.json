@@ -1,6 +1,7 @@
 {
-  "description": "CubeCat \u2014 the open-source pivot grid that out-pivots Excel. Columnar, virtualized, AI-agent native.",
+  "description": "CubeCat — the open-source pivot grid that out-pivots Excel. Columnar, virtualized, AI-agent native.",
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "apache-arrow": "^21.2.0",
@@ -31,10 +32,11 @@
     "test:regression": "vitest run packages/core/test/regression.test.ts",
     "test:watch": "vitest",
     "typecheck": "tsc -b packages/core packages/react packages/next packages/arrow --verbose",
-    "verify": "npm run build && npm run test && npm run bench"
+    "verify": "npm run build && npm run test && npm run bench",
+    "test:e2e:browser": "playwright test --config e2e-playwright/playwright.config.ts"
   },
   "type": "module",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "workspaces": [
     "packages/*"
   ]
