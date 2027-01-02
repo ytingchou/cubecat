@@ -14,6 +14,16 @@
  *   const client = createPivotWorkerClient(worker);
  *   await client.load(table);
  *   const result = await client.pivot(spec);
+ *
+ * Arrow: the protocol/client below speak `loadArrow` /
+ * `loadArrowUrl`, but core stays zero-dependency, so the actual
+ * Arrow IPC decoding is injected by `@cubecat/arrow/worker`.
+ * Point the Worker at that entry instead and the same client
+ * gains Arrow+LZ4 loading inside the worker:
+ *   new Worker(new URL("@cubecat/arrow/worker", import.meta.url),
+ *     { type: "module" })
+ * Using the core worker entry, Arrow loads fail with an error
+ * naming the arrow entry (never a silent fallback).
  */
 import { parseCsvStream } from "./csv.js";
 import type { FieldTypeOption } from "./decimal.js";
@@ -52,7 +62,36 @@ export type WorkerRequest =
       fieldTypes?: Record<string, FieldTypeOption>;
       engineOptions?: PivotEngineOptions;
     }
+  | {
+      id: number;
+      kind: "loadArrow";
+      /** Arrow IPC stream bytes; transferred, not copied. */
+      buffer: ArrayBuffer;
+      engineOptions?: PivotEngineOptions;
+    }
+  | {
+      id: number;
+      kind: "loadArrowUrl";
+      url: string;
+      headers?: Record<string, string>;
+      engineOptions?: PivotEngineOptions;
+    }
   | { id: number; kind: "pivot"; spec: PivotSpec };
+
+/**
+ * Injected Arrow IPC decoder (see `@cubecat/arrow/worker`).
+ * Receives the byte stream and a progress reporter; resolves to
+ * the columnar table the handler adopts. Core defines the shape
+ * only — no apache-arrow dependency leaks into core.
+ */
+export type ArrowWorkerLoader = (
+  source: AsyncIterable<Uint8Array>,
+  onProgress: (progress: { rows: number; bytes: number }) => void,
+) => Promise<ColumnarTable>;
+
+export interface WorkerHandlerOptions {
+  arrowLoader?: ArrowWorkerLoader;
+}
 
 export type WorkerResponse =
   | { id: number; kind: "loaded"; rowCount: number }
@@ -63,6 +102,7 @@ export type WorkerResponse =
 /** Pure message handler — unit-testable without a real Worker. */
 export function createWorkerHandler(
   onProgress?: (response: WorkerResponse) => void,
+  options?: WorkerHandlerOptions,
 ): (
   request: WorkerRequest,
 ) => Promise<{ response: WorkerResponse; transferables: ArrayBuffer[] }> {
@@ -117,6 +157,45 @@ export function createWorkerHandler(
             onProgress: ({ rows, bytes }) =>
               onProgress?.({ id: request.id, kind: "progress", rows, bytes }),
           },
+        );
+        return {
+          response: {
+            id: request.id,
+            kind: "loaded",
+            rowCount: adopt(loaded, request.engineOptions),
+          },
+          transferables: [],
+        };
+      }
+      if (request.kind === "loadArrow" || request.kind === "loadArrowUrl") {
+        // Fetch + Arrow IPC decode inside the worker: the BFF's
+        // Arrow+LZ4 stream (65 MB on the wire for the 330 MB
+        // NDJSON shape) never blocks or bloats the main thread.
+        // Decoding itself is injected — core has no Arrow dep.
+        const loader = options?.arrowLoader;
+        if (!loader) {
+          throw new Error(
+            "Arrow loading needs the @cubecat/arrow/worker entry " +
+              "(core is zero-dependency and cannot decode Arrow IPC). " +
+              "Point the Worker at \"@cubecat/arrow/worker\" instead of " +
+              "\"@cubecat/core/worker\".",
+          );
+        }
+        const source: AsyncIterable<Uint8Array> =
+          request.kind === "loadArrow"
+            ? (async function* () {
+                yield new Uint8Array(request.buffer);
+              })()
+            : await fetch(request.url, {
+                ...(request.headers ? { headers: request.headers } : {}),
+              }).then((response) => {
+                if (!response.ok || !response.body) {
+                  throw new Error(`fetch ${request.url} failed: ${response.status}`);
+                }
+                return response.body as unknown as AsyncIterable<Uint8Array>;
+              });
+        const loaded = await loader(source, ({ rows, bytes }) =>
+          onProgress?.({ id: request.id, kind: "progress", rows, bytes }),
         );
         return {
           response: {
@@ -188,6 +267,30 @@ export interface PivotWorkerClient {
     options?: {
       headers?: Record<string, string>;
       fieldTypes?: Record<string, FieldTypeOption>;
+      onProgress?: (progress: { rows: number; bytes: number }) => void;
+      engineOptions?: PivotEngineOptions;
+    },
+  ): Promise<number>;
+  /**
+   * Decode Arrow IPC bytes inside the worker. Requires the
+   * worker to run `@cubecat/arrow/worker`; the buffer is
+   * transferred (detached on the main thread), not copied.
+   */
+  loadArrow(
+    buffer: ArrayBuffer,
+    options?: {
+      onProgress?: (progress: { rows: number; bytes: number }) => void;
+      engineOptions?: PivotEngineOptions;
+    },
+  ): Promise<number>;
+  /**
+   * Fetch an Arrow IPC (optionally LZ4-compressed) URL and
+   * decode it inside the worker. Requires `@cubecat/arrow/worker`.
+   */
+  loadArrowUrl(
+    url: string,
+    options?: {
+      headers?: Record<string, string>;
       onProgress?: (progress: { rows: number; bytes: number }) => void;
       engineOptions?: PivotEngineOptions;
     },
@@ -281,6 +384,33 @@ export function createPivotWorkerClient(worker: Worker): PivotWorkerClient {
           url,
           ...(options?.headers ? { headers: options.headers } : {}),
           ...(options?.fieldTypes ? { fieldTypes: options.fieldTypes } : {}),
+          ...(options?.engineOptions ? { engineOptions: options.engineOptions } : {}),
+        },
+        [],
+        options?.onProgress,
+      );
+      return response.kind === "loaded" ? response.rowCount : 0;
+    },
+    async loadArrow(buffer, options) {
+      const response = await send(
+        {
+          id: nextId++,
+          kind: "loadArrow",
+          buffer,
+          ...(options?.engineOptions ? { engineOptions: options.engineOptions } : {}),
+        },
+        [buffer],
+        options?.onProgress,
+      );
+      return response.kind === "loaded" ? response.rowCount : 0;
+    },
+    async loadArrowUrl(url, options) {
+      const response = await send(
+        {
+          id: nextId++,
+          kind: "loadArrowUrl",
+          url,
+          ...(options?.headers ? { headers: options.headers } : {}),
           ...(options?.engineOptions ? { engineOptions: options.engineOptions } : {}),
         },
         [],

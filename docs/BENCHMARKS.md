@@ -337,67 +337,83 @@ Honest reading:
   transfer (no real network), Flask simulator instead of real
   mORMot/Oracle, 2 rounds for the load scenarios.
 
-## Worker path in Chrome: loadUrl + PivotEngine (2027-01-02)
+## Worker path in Chrome: NDJSON + Arrow loaders (2027-01-02)
 
 Method: same shape/pivot/server as the full matrix above
-(170,000 rows × 100 cols, 329.5 MB pre-gzip NDJSON from the Flask
-BFF), page `/chrome-worker`, driven by
+(170,000 rows × 100 cols, Flask BFF), page `/chrome-worker`
+(`?format=ndjson|arrow`), driven by
 `bench-compare/chrome/run-worker.mjs`; raw output in
-`bench-compare/chrome/results-worker.json`. Fetch+stream-parse run
-inside the `@cubecat/core/worker` Web Worker (`loadUrl`), pivots go
-through the worker's long-lived `PivotEngine`, result matrices
-transfer back zero-copy. 2 rounds, fresh page per round, medians.
-Heap/long tasks are **main-thread** observations
-(`performance.memory` / `PerformanceObserver` on the page); the
-worker's own heap is not observable from the page without
-cross-origin isolation, so total process memory is not claimed
-here — the columnar table (~81 MB, previous section) lives in the
-worker instead of on the main thread.
+`bench-compare/chrome/results-worker.json`. NDJSON fetch+parse
+run inside the `@cubecat/core/worker` Web Worker (`loadUrl`);
+Arrow+LZ4 fetch+decode run inside `@cubecat/arrow/worker`
+(`loadArrowUrl` — core defines the protocol/client and stays
+zero-dependency, the arrow package injects the IPC/LZ4 decoder).
+Pivots go through the worker's long-lived `PivotEngine`, result
+matrices transfer back zero-copy. 2 rounds per format, fresh
+page per round, medians. Heap/long tasks are **main-thread**
+observations (`performance.memory` / `PerformanceObserver` on
+the page); the worker's own heap is not observable from the
+page without cross-origin isolation, so total process memory
+is not claimed here — the columnar table (~81 MB NDJSON /
+~104 MB Arrow, previous section) lives in the worker instead
+of on the main thread.
 
-**Arrow note:** the worker protocol has no Arrow loader
-(`load`/`loadCsv`/`loadJson`/`loadUrl` only), so Arrow+LZ4 remains
-main-thread-only today; this section measures NDJSON only rather
-than faking an Arrow worker path.
+| 170k rows × 100 cols | NDJSON main | NDJSON worker | Arrow main | Arrow worker |
+|---|---:|---:|---:|---:|
+| Streamed bytes | 329.5 MB post-decode | 329.5 MB | 65.0 MB on wire | 65.0 MB |
+| Fetch+stream+parse wall | 33.6 s | 34.8 s | 14.8 s | 15.2 s |
+| Main-thread peak heap (sampled) | 469 MB | **3.6 MB** | 287 MB | **3.0 MB** |
+| Main-thread retained heap | 85.9 MB | **4.0 MB** | 108.6 MB | **4.0 MB** |
+| Main-thread long tasks during load | 1 (max 1,055 ms) | 1 (max 812 ms)¹ | 12 (max 623 ms) | **0** |
+| Progress events | — | 2,913 (median gap 5.1 ms, first 105 ms) | — | 11 (per 16k-row batch, first 2,632 ms²) |
+| First pivot (36×26) | 208 ms compute | 237 ms round-trip, 383 ms incl. render | 210 ms compute | 237 ms round-trip, 306 ms incl. render |
+| Repeat / show-as / sort pivot | full re-pivot each | **4.9 / 2.8 / 3.6 ms** (engine cache) | full re-pivot each | **6.7 / 5.2 / 2.3 ms** (engine cache) |
+| Scroll fps / worst frame | 60 / 16.8 ms | 48.2 / 283 ms¹ | 60 / 16.8 ms | **60 / 16.8 ms** |
+| DOM nodes | 313 | 314 | 314 | 314 |
 
-| 170k rows × 100 cols, NDJSON | Main thread (above) | Worker |
-|---|---:|---:|
-| Streamed bytes (post-decode) | 329.5 MB | 329.5 MB |
-| Fetch+stream+parse wall | 33.6 s | 34.3 s |
-| Main-thread peak heap (sampled) | 469 MB | **3.6 MB** |
-| Main-thread retained heap | 85.9 MB | **4.0 MB** |
-| Main-thread long tasks during load | 1 (max 1,055 ms) | **0** |
-| Progress events | — | 2,888 (median gap 5.3 ms, max 83 ms, first at 89 ms) |
-| First pivot (36×26) | 208 ms compute | 252 ms round-trip, 425 ms incl. render |
-| Repeat / show-as / sort pivot | full re-pivot each | **3.7 / 3.1 / 2.0 ms** (engine cache) |
-| Scroll fps / worst frame / long tasks | 60 / 16.8 ms / 0 | 60 / 16.8 ms / 0 |
-| DOM nodes | 313 | 314 |
+¹ One NDJSON-worker round was noisy on shared CPU (36 fps,
+2 long tasks); the other round was 60 fps / 0 long tasks, as in
+the previous run of this section. Medians of 2 keep half the
+noise — treat that row as ±, not a worker regression.
+² Arrow progress fires per record batch; first-event latency is
+the Flask simulator building its first 16k-row batch (same
+artifact as Arrow first-byte in the full matrix), not decode.
 
-Interaction latency (trigger→rendered, same triggers as above):
-header sort click **32 ms** (was 257 ms — sort reuses the cached
-aggregation), header filter open 33 ms, header filter apply
-258 ms (filter change re-aggregates, same class as main thread's
-231 ms), change-dimension re-pivot 200 ms (was 196 ms — new
-dimensions are a full aggregation either way). Exactness:
-PRICE grand total `254,620,836.805` identical to both
-main-thread paths.
+Interaction latency (trigger→rendered): Arrow worker header
+sort click **34 ms**, header filter open 34 ms, header filter
+apply 266 ms, change-dimension re-pivot 209 ms — same class as
+NDJSON worker (55 / 42 / 274 / 208 ms this run; sort reuses
+the cached aggregation, filter/dimension changes re-aggregate).
+Exactness: PRICE grand total `254,620,836.805` identical on all
+four paths.
 
 Honest reading:
 
 - **The worker removes load jank and main-thread memory, not
-  load time.** Wall is unchanged (34.3 s vs 33.6 s) because it is
-  Flask-simulator generation-bound on shared CPU (see above);
-  what changes is where the work happens: main-thread peak heap
-  469 MB → 3.6 MB, retained 85.9 MB → 4.0 MB, zero long tasks
-  during a 330 MB stream-parse, progress every ~5 ms median.
+  load time.** Walls are unchanged (34.8/15.2 s worker vs
+  33.6/14.8 s main) because they are Flask-simulator
+  generation-bound on shared CPU (see above); what changes is
+  where the work happens: main-thread peak heap 469→3.6 MB
+  (NDJSON) and 287→3.0 MB (Arrow), retained ~86/109→4.0 MB,
+  Arrow's 12 main-thread long tasks gone entirely.
+- **Arrow worker is now the best load path measured**: 65 MB
+  on the wire, ~15 s generation-bound wall, zero main-thread
+  long tasks, 3 MB main-thread peak. Its costs stay where they
+  were: columnar retained in the worker is larger (~104 MB,
+  int32 codes/decimal128 planes) and progress is batch-granular
+  (11 events) vs NDJSON's ~5 ms cadence.
 - **Engine cache is the interaction win**: repeat/show-as/sort
-  pivots drop from ~200 ms full re-aggregation to 2–4 ms
-  round-trips. Filter/dimension changes still re-aggregate
-  (~200–260 ms) — no cache can help a genuinely new grouping.
-- First pivot round-trip (252 ms) is slightly above main-thread
-  compute (208 ms): postMessage + transfer + engine overhead on
-  a small 36×26 result; render-inclusive 425 ms vs 330 ms.
-  Noise class on shared CPU, but the direction (worker ≠ free)
-  is real for one-shot pivots.
-- Limitations: worker heap unmeasured (see method), NDJSON only
-  (no Arrow worker loader), headless-shell, simulated data,
-  localhost, 2 rounds, same shared-CPU caveats as above.
+  pivots drop from ~200 ms full re-aggregation to 2–7 ms
+  round-trips on both formats. Filter/dimension changes still
+  re-aggregate (~210–275 ms) — no cache can help a genuinely
+  new grouping.
+- First pivot round-trip (237 ms) is slightly above main-thread
+  compute (~210 ms): postMessage + transfer + engine overhead
+  on a small 36×26 result. Noise class on shared CPU, but the
+  direction (worker ≠ free) is real for one-shot pivots.
+- Limitations: worker heap unmeasured (see method),
+  headless-shell, simulated data, localhost, 2 rounds per
+  format, same shared-CPU caveats as above. One bench hazard
+  found and fixed while measuring: a leftover dev server on
+  the bench port silently serves a stale build — check the
+  listening PID's start time before trusting a rerun.

@@ -164,6 +164,11 @@ Server Component just works; `@cubecat/core` itself is SSR-safe.
   `showAs: "value"`; other transforms use Float64 cells.
 - Worker loads are worker-resident: the table stays in the worker,
   `loadCsv/loadJson/loadUrl` return rowCount, pivot runs there.
+  Arrow loads (`loadArrow`/`loadArrowUrl`, same client) decode
+  inside the worker only when it runs the `@cubecat/arrow/worker`
+  entry, which injects the decoder into core's handler; core
+  stays zero-dependency and its own worker entry rejects Arrow
+  loads with an error naming the arrow entry.
 - `valuesPosition: "rows"` puts measure names in the last row-key
   slot; columnKeys then hold only column-dimension tuples.
 - `onCellEdit` value is `number | string` (select/date editors).

@@ -480,15 +480,35 @@ function ensureLz4Codec(): void {
   }
 }
 
-/** Parse an Arrow IPC stream (file or streaming format) from bytes. */
+/**
+ * Parse an Arrow IPC stream (file or streaming format) from bytes.
+ * `onProgress` fires per record batch with cumulative rows and
+ * bytes consumed so far (bytes counted as the reader pulls them,
+ * so the last event is at/near the full stream size).
+ */
 export async function fromArrowIPC(
   source: AsyncIterable<Uint8Array> | ReadableStream<Uint8Array>,
-  options?: { zeroCopy?: boolean },
+  options?: {
+    zeroCopy?: boolean;
+    onProgress?: (progress: { rows: number; bytes: number }) => void;
+  },
 ): Promise<ColumnarTable> {
   ensureLz4Codec();
-  const reader = await RecordBatchReader.from(source as AsyncIterable<Uint8Array>);
+  let bytes = 0;
+  const counted = (async function* () {
+    for await (const chunk of source as AsyncIterable<Uint8Array>) {
+      bytes += chunk.byteLength;
+      yield chunk;
+    }
+  })();
+  const reader = await RecordBatchReader.from(counted);
   const batches = [];
-  for await (const batch of reader) batches.push(batch);
+  let rows = 0;
+  for await (const batch of reader) {
+    batches.push(batch);
+    rows += batch.numRows;
+    options?.onProgress?.({ rows, bytes });
+  }
   return fromArrowTable(new ArrowTable(batches), options);
 }
 

@@ -2,7 +2,8 @@
  * Worker-path Chrome measurement (docs/BENCHMARKS.md): same shape
  * as run-full.mjs ndjson (170k rows x 100 cols, >300 MB pre-gzip
  * NDJSON from the Flask BFF) but fetch+parse+pivot run in the
- * @cubecat/core/worker Web Worker via loadUrl + PivotEngine.
+ * @cubecat/core/worker Web Worker via loadUrl + PivotEngine, and
+ * Arrow+LZ4 via @cubecat/arrow/worker loadArrowUrl.
  * Main-thread long tasks / heap should stay near baseline during
  * load; the worker heap itself is not observable from the page.
  *
@@ -90,11 +91,12 @@ try {
   });
   const version = browser.version();
   const runs = [];
+  for (const format of ["ndjson", "arrow"]) {
   for (let round = 0; round < ROUNDS; round++) {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const url =
       `http://127.0.0.1:${NEXT_PORT}/chrome-worker?rows=${ROWS}` +
-      `&api=http://127.0.0.1:${FLASK_PORT}`;
+      `&format=${format}&api=http://127.0.0.1:${FLASK_PORT}`;
     const started = Date.now();
     let result;
     try {
@@ -107,7 +109,7 @@ try {
       result = await page.evaluate(() => window.__benchResult);
     } catch (error) {
       result = {
-        scenario: "worker-ndjson",
+        scenario: `worker-${format}`,
         rows: ROWS,
         status: "timeout-or-crash",
         error: String(error).slice(0, 300),
@@ -117,7 +119,7 @@ try {
     result.wallMs = Date.now() - started;
     runs.push(result);
     console.log(
-      `worker round=${round} status=${result.status} ` +
+      `worker-${format} round=${round} status=${result.status} ` +
         `load=${result.loadWallMs ?? "-"}ms progress=${result.progressEvents ?? "-"} ` +
         `peakHeap=${result.heapPeakMb?.toFixed?.(0) ?? "-"}MB ` +
         `retained=${result.heapRetainedMb?.toFixed?.(0) ?? "-"}MB ` +
@@ -127,9 +129,11 @@ try {
     );
     await page.close().catch(() => {});
   }
+  }
   await browser.close();
 
   const ok = runs.filter((r) => r.status === "done");
+  const byScenario = (name) => ok.filter((r) => r.scenario === name);
   const keys = [
     "loadWallMs", "streamedMb", "progressEvents", "progressGapMedianMs",
     "progressGapMaxMs", "progressFirstMs", "heapBaselineMb", "heapPeakMb",
@@ -139,12 +143,17 @@ try {
     "scrollLongTasks", "scrollLongTaskMaxMs", "headerSortMs",
     "headerFilterOpenMs", "headerFilterApplyMs", "redimensionMs",
   ];
-  const summary = {
-    "worker-ndjson": {
-      completedRounds: ok.length,
-      ...Object.fromEntries(keys.map((k) => [k, median(ok.map((r) => r[k]))])),
-    },
-  };
+  const summary = Object.fromEntries(
+    ["worker-ndjson", "worker-arrow"].map((name) => [
+      name,
+      {
+        completedRounds: byScenario(name).length,
+        ...Object.fromEntries(
+          keys.map((k) => [k, median(byScenario(name).map((r) => r[k]))]),
+        ),
+      },
+    ]),
+  );
   const output = {
     date: new Date().toISOString(),
     chromium: version,
@@ -152,8 +161,8 @@ try {
     shape:
       "Flask simulated Oracle extract projected to 100 cols " +
       "(22 dims + TXN_MONTH + 35 ints + 42 NUMBER(20,6) decimal-text), " +
-      "fetch+parse+pivot in @cubecat/core/worker (loadUrl NDJSON; " +
-      "worker protocol has no Arrow loader)",
+      "fetch+parse+pivot in worker: NDJSON via @cubecat/core/worker " +
+      "loadUrl, Arrow+LZ4 via @cubecat/arrow/worker loadArrowUrl",
     summary,
     runs,
   };

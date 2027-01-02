@@ -12,9 +12,10 @@
  * main thread), pivots go through the worker's long-lived
  * PivotEngine, result matrices transfer back zero-copy.
  *
- * Note: the worker protocol has no Arrow loader (load/loadCsv/
- * loadJson/loadUrl only), so Arrow is main-thread-only today —
- * recorded as workerArrowSupported=false rather than faked.
+ * ?format=arrow runs the same shape through the
+ * @cubecat/arrow/worker entry (loadArrowUrl, Arrow IPC+LZ4
+ * decoded inside the worker); default format=ndjson uses
+ * @cubecat/core/worker loadUrl.
  *
  * Main-thread heap/long tasks are what performance.memory and
  * PerformanceObserver see here; the worker's own heap is not
@@ -195,38 +196,46 @@ export default function ChromeWorkerPage() {
       const params = new URLSearchParams(window.location.search);
       const rows = Number(params.get("rows") ?? "170000");
       const api = params.get("api") ?? "http://127.0.0.1:5002";
+      const format = params.get("format") ?? "ndjson";
       const out: BenchResult = {
-        scenario: "worker-ndjson",
+        scenario: `worker-${format}`,
         rows,
         columns: COLUMNS.length,
-        workerArrowSupported: false,
+        workerArrowSupported: true,
       };
       try {
         out.gcExposed = typeof window.gc === "function";
         await forceGc();
         out.heapBaselineMb = heapMb();
 
-        const worker = new Worker(
-          new URL("@cubecat/core/worker", import.meta.url),
-          { type: "module" },
-        );
+        const worker =
+          format === "arrow"
+            ? new Worker(new URL("@cubecat/arrow/worker", import.meta.url), {
+                type: "module",
+              })
+            : new Worker(new URL("@cubecat/core/worker", import.meta.url), {
+                type: "module",
+              });
         const client = createPivotWorkerClient(worker);
         clientRef.current = client;
 
-        setStatus("worker loadUrl");
-        const url = `${api}/api/stream?rows=${rows}&columns=${COLUMNS.join(",")}`;
+        setStatus(`worker load ${format}`);
+        const url =
+          `${api}${format === "arrow" ? "/api/arrow" : "/api/stream"}` +
+          `?rows=${rows}&columns=${COLUMNS.join(",")}`;
         const sampler = startHeapSampler();
         const long = startLongTasks();
         const progressAt: number[] = [];
         let lastProgress = { rows: 0, bytes: 0 };
         const loadStart = performance.now();
-        const rowCount = await client.loadUrl(url, {
-          fieldTypes: FIELD_TYPES,
-          onProgress: (p) => {
-            progressAt.push(performance.now());
-            lastProgress = p;
-          },
-        });
+        const onProgress = (p: { rows: number; bytes: number }) => {
+          progressAt.push(performance.now());
+          lastProgress = p;
+        };
+        const rowCount =
+          format === "arrow"
+            ? await client.loadArrowUrl(url, { onProgress })
+            : await client.loadUrl(url, { fieldTypes: FIELD_TYPES, onProgress });
         out.loadWallMs = round1(performance.now() - loadStart);
         out.tableRows = rowCount;
         out.progressEvents = progressAt.length;

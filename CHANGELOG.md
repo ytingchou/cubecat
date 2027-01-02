@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Worker Arrow loader: `loadArrow(buffer)` / `loadArrowUrl(url)`
+  on the core worker client, decoded inside the worker by the new
+  `@cubecat/arrow/worker` entry (handler injection — core stays
+  zero-dependency; the core worker entry rejects Arrow loads with
+  an error naming the arrow entry). `fromArrowIPC` gains
+  `onProgress` (cumulative rows/bytes per batch). Chrome-measured
+  at 170k×100 vs NDJSON worker and main-thread Arrow in
+  docs/BENCHMARKS.md.
 - Full Chrome measurement matrix (`/chrome-full` bench page +
   `bench-compare/chrome/run-full.mjs`, Flask example gains dev
   CORS): 170k rows × 100 cols E2E in headless Chromium — 329.5 MB

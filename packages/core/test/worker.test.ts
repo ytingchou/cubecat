@@ -30,6 +30,22 @@ describe("worker protocol", () => {
     expect(transferables).toHaveLength(1); // zero-copy result matrix
   });
 
+  it("Arrow loads without an injected loader name the arrow entry", async () => {
+    // Core is zero-dependency: the protocol speaks Arrow, but
+    // decoding is injected by @cubecat/arrow/worker. The failure
+    // must say so, not silently fall back.
+    const handler = createWorkerHandler();
+    const { response } = await handler({
+      id: 1,
+      kind: "loadArrowUrl",
+      url: "http://bff/api/arrow",
+    });
+    expect(response.kind).toBe("error");
+    if (response.kind === "error") {
+      expect(response.message).toContain("@cubecat/arrow/worker");
+    }
+  });
+
   it("returns agent-readable errors instead of throwing", async () => {
     const handler = createWorkerHandler();
     const { response } = await handler({
