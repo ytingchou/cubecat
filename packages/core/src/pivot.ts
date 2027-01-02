@@ -1,6 +1,6 @@
 import type { ColumnarTable } from "./table.js";
 import type { PivotResult, PivotSpec, Scalar } from "./types.js";
-import { pivotCore } from "./kernel.js";
+import { pivotCore, type KernelOptions } from "./kernel.js";
 import {
   applyCalculatedFields,
   applyCustomAggregators,
@@ -13,15 +13,9 @@ export function explainPivot(
   spec: PivotSpec,
 ): { steps: string[]; estimatedRowGroups: number; estimatedColumnGroups: number } {
   const cardinality = (fields: string[]) =>
-    fields.reduce(
-      (acc, f) => acc * Math.max(1, table.column(f).dictionary.length),
-      1,
-    );
+    fields.reduce((acc, f) => acc * Math.max(1, table.column(f).dictionary.length), 1);
   const estimatedRowGroups = Math.min(table.rowCount, cardinality(spec.rows));
-  const estimatedColumnGroups = Math.min(
-    table.rowCount,
-    cardinality(spec.columns),
-  );
+  const estimatedColumnGroups = Math.min(table.rowCount, cardinality(spec.columns));
   return {
     estimatedRowGroups,
     estimatedColumnGroups,
@@ -40,7 +34,7 @@ export function explainPivot(
  * Public pivot: core kernel + grouping dimensions, calculated fields,
  * subtotals and collapsed outline groups.
  */
-export interface PivotOptions {
+export interface PivotOptions extends KernelOptions {
   /** Host-registered custom summary functions, by MeasureSpec.customAgg name. */
   customAggregators?: Record<string, (values: number[]) => number>;
 }
@@ -51,15 +45,11 @@ export function pivot(
   options: PivotOptions = {},
 ): PivotResult {
   const started = performance.now();
-  const effectiveTable = spec.groups?.length
-    ? materializeGroups(table, spec)
-    : table;
+  const effectiveTable = spec.groups?.length ? materializeGroups(table, spec) : table;
 
   const measureInRows = spec.valuesPosition === "rows";
-  const coreSpec = measureInRows
-    ? { ...spec, valuesPosition: "inner" as const }
-    : spec;
-  let result = pivotCore(effectiveTable, coreSpec);
+  const coreSpec = measureInRows ? { ...spec, valuesPosition: "inner" as const } : spec;
+  let result = pivotCore(effectiveTable, coreSpec, options);
   if (spec.values.some((m) => m.customAgg)) {
     result = applyCustomAggregators(effectiveTable, coreSpec, result, options);
   }
@@ -68,10 +58,10 @@ export function pivot(
   }
 
   const wantSubtotals =
-    spec.subtotals !== undefined && spec.subtotals !== false ||
+    (spec.subtotals !== undefined && spec.subtotals !== false) ||
     (spec.collapsedGroups?.length ?? 0) > 0;
   if (wantSubtotals && spec.rows.length > 1) {
-    result = mergeSubtotals(effectiveTable, coreSpec, result);
+    result = mergeSubtotals(effectiveTable, coreSpec, result, options);
   }
   if (measureInRows) result = transposeMeasuresToRows(result, spec);
   result.stats.computeMs = performance.now() - started;
@@ -82,6 +72,7 @@ function mergeSubtotals(
   table: ColumnarTable,
   spec: PivotSpec,
   base: PivotResult,
+  options: PivotOptions = {},
 ): PivotResult {
   // Multi-level subtotals: one subtotal result per prefix length
   // (1..rows-1), each honoring custom-total aggregation overrides.
@@ -101,7 +92,7 @@ function mergeSubtotals(
     delete subSpec.collapsedGroups;
     delete subSpec.topN;
     delete subSpec.topNOthers;
-    const subtotal = pivot(table, subSpec);
+    const subtotal = pivot(table, subSpec, options);
     const byKey = new Map<string, number>();
     subtotal.rowKeys.forEach((key, i) =>
       byKey.set(key.map((k) => String(k ?? "")).join("\u0001"), i),
@@ -110,9 +101,7 @@ function mergeSubtotals(
   }
   const collapsed = new Set(spec.collapsedGroups ?? []);
   const position = spec.subtotals === "top" ? "top" : "bottom";
-  const dataRows = base.hasColumnGrandTotal
-    ? base.rowCount - 1
-    : base.rowCount;
+  const dataRows = base.hasColumnGrandTotal ? base.rowCount - 1 : base.rowCount;
 
   interface OutRow {
     kind: "data" | "subtotal" | "grandTotal";
@@ -122,7 +111,9 @@ function mergeSubtotals(
   }
   const out: OutRow[] = [];
   const prefixOf = (row: number, level: number) =>
-    base.rowKeys[row]!.slice(0, level).map((k) => String(k ?? "")).join("\u0001");
+    base.rowKeys[row]!.slice(0, level)
+      .map((k) => String(k ?? ""))
+      .join("\u0001");
   const subtotalRow = (row: number, level: number): OutRow => {
     const { result: subtotal, byKey } = levels[level - 1]!;
     const key = base.rowKeys[row]!.slice(0, level);
@@ -166,7 +157,8 @@ function mergeSubtotals(
   if (base.hasColumnGrandTotal) {
     out.push({
       kind: "grandTotal",
-      key: base.rowKeys[base.rowCount - 1] ??
+      key:
+        base.rowKeys[base.rowCount - 1] ??
         Array.from({ length: spec.rows.length }, () => null),
       source: base,
       sourceRow: base.rowCount - 1,
@@ -181,10 +173,7 @@ function mergeSubtotals(
   out.forEach((row, dst) => {
     if (row.sourceRow < 0) return;
     cells.set(
-      row.source.cells.subarray(
-        row.sourceRow * cols,
-        (row.sourceRow + 1) * cols,
-      ),
+      row.source.cells.subarray(row.sourceRow * cols, (row.sourceRow + 1) * cols),
       dst * cols,
     );
     if (exactText && row.source.exactText) {

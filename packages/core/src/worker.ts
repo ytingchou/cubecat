@@ -18,23 +18,31 @@
 import { parseCsvStream } from "./csv.js";
 import type { FieldTypeOption } from "./decimal.js";
 import { tableFromJsonStream } from "./json.js";
-import { pivot } from "./pivot.js";
-import {
-  deserializeTable,
-  serializeTable,
-  type SerializedTable,
-} from "./serialize.js";
+import { PivotEngine, type PivotEngineOptions } from "./engine.js";
+import { deserializeTable, serializeTable, type SerializedTable } from "./serialize.js";
 import type { ColumnarTable } from "./table.js";
 import type { PivotResult, PivotSpec } from "./types.js";
 
 export type WorkerRequest =
-  | { id: number; kind: "load"; table: SerializedTable }
-  | { id: number; kind: "loadCsv"; file: Blob; delimiter?: string }
+  | {
+      id: number;
+      kind: "load";
+      table: SerializedTable;
+      engineOptions?: PivotEngineOptions;
+    }
+  | {
+      id: number;
+      kind: "loadCsv";
+      file: Blob;
+      delimiter?: string;
+      engineOptions?: PivotEngineOptions;
+    }
   | {
       id: number;
       kind: "loadJson";
       file: Blob;
       fieldTypes?: Record<string, FieldTypeOption>;
+      engineOptions?: PivotEngineOptions;
     }
   | {
       id: number;
@@ -42,6 +50,7 @@ export type WorkerRequest =
       url: string;
       headers?: Record<string, string>;
       fieldTypes?: Record<string, FieldTypeOption>;
+      engineOptions?: PivotEngineOptions;
     }
   | { id: number; kind: "pivot"; spec: PivotSpec };
 
@@ -58,18 +67,31 @@ export function createWorkerHandler(
   request: WorkerRequest,
 ) => Promise<{ response: WorkerResponse; transferables: ArrayBuffer[] }> {
   let table: ColumnarTable | null = null;
+  // Long-lived incremental engine over the loaded table: showAs /
+  // sort / TopN / subtotal changes reuse cached aggregations
+  // instead of re-scanning source rows on every drag.
+  let engine: PivotEngine | null = null;
+  const adopt = (loaded: ColumnarTable, engineOptions?: PivotEngineOptions): number => {
+    table = loaded;
+    engine = new PivotEngine(loaded, engineOptions);
+    return loaded.rowCount;
+  };
   return async (request) => {
     try {
       if (request.kind === "loadCsv") {
         // Parse inside the worker: a 300 MB CSV never touches the
         // main thread; progress events keep the UI informed.
-        table = await parseCsvStream(request.file.stream(), {
+        const loaded = await parseCsvStream(request.file.stream(), {
           ...(request.delimiter ? { delimiter: request.delimiter } : {}),
           onProgress: ({ rows, bytes }) =>
             onProgress?.({ id: request.id, kind: "progress", rows, bytes }),
         });
         return {
-          response: { id: request.id, kind: "loaded", rowCount: table.rowCount },
+          response: {
+            id: request.id,
+            kind: "loaded",
+            rowCount: adopt(loaded, request.engineOptions),
+          },
           transferables: [],
         };
       }
@@ -84,13 +106,11 @@ export function createWorkerHandler(
                 ...(request.headers ? { headers: request.headers } : {}),
               }).then((response) => {
                 if (!response.ok || !response.body) {
-                  throw new Error(
-                    `fetch ${request.url} failed: ${response.status}`,
-                  );
+                  throw new Error(`fetch ${request.url} failed: ${response.status}`);
                 }
                 return response.body;
               });
-        table = await tableFromJsonStream(
+        const loaded = await tableFromJsonStream(
           stream as unknown as AsyncIterable<Uint8Array>,
           {
             ...(request.fieldTypes ? { fieldTypes: request.fieldTypes } : {}),
@@ -99,19 +119,31 @@ export function createWorkerHandler(
           },
         );
         return {
-          response: { id: request.id, kind: "loaded", rowCount: table.rowCount },
+          response: {
+            id: request.id,
+            kind: "loaded",
+            rowCount: adopt(loaded, request.engineOptions),
+          },
           transferables: [],
         };
       }
       if (request.kind === "load") {
-        table = deserializeTable(request.table);
         return {
-          response: { id: request.id, kind: "loaded", rowCount: table.rowCount },
+          response: {
+            id: request.id,
+            kind: "loaded",
+            rowCount: adopt(deserializeTable(request.table), request.engineOptions),
+          },
           transferables: [],
         };
       }
-      if (!table) throw new Error("No table loaded. Call load() first.");
-      const result = pivot(table, request.spec);
+      if (!table || !engine) {
+        throw new Error("No table loaded. Call load() first.");
+      }
+      // PivotEngine results are independent copies (post-processing
+      // allocates a fresh matrix per call), so transferring
+      // result.cells.buffer cannot detach cached aggregation state.
+      const result = engine.pivot(request.spec);
       return {
         response: { id: request.id, kind: "result", result },
         // Transfer the result matrix back zero-copy.
@@ -131,11 +163,15 @@ export function createWorkerHandler(
 }
 
 export interface PivotWorkerClient {
-  load(table: ColumnarTable): Promise<number>;
+  load(
+    table: ColumnarTable,
+    options?: { engineOptions?: PivotEngineOptions },
+  ): Promise<number>;
   /** Stream-parse a CSV File/Blob inside the worker. */
   loadCsv(
     file: Blob,
     onProgress?: (progress: { rows: number; bytes: number }) => void,
+    options?: { engineOptions?: PivotEngineOptions },
   ): Promise<number>;
   /** Stream-parse a JSON/NDJSON Blob inside the worker. */
   loadJson(
@@ -143,6 +179,7 @@ export interface PivotWorkerClient {
     options?: {
       fieldTypes?: Record<string, FieldTypeOption>;
       onProgress?: (progress: { rows: number; bytes: number }) => void;
+      engineOptions?: PivotEngineOptions;
     },
   ): Promise<number>;
   /** Fetch a JSON/NDJSON URL and parse it inside the worker. */
@@ -152,6 +189,7 @@ export interface PivotWorkerClient {
       headers?: Record<string, string>;
       fieldTypes?: Record<string, FieldTypeOption>;
       onProgress?: (progress: { rows: number; bytes: number }) => void;
+      engineOptions?: PivotEngineOptions;
     },
   ): Promise<number>;
   pivot(spec: PivotSpec): Promise<PivotResult>;
@@ -195,17 +233,27 @@ export function createPivotWorkerClient(worker: Worker): PivotWorkerClient {
     });
 
   return {
-    async load(table) {
+    async load(table, options) {
       const { data, transferables } = serializeTable(table);
       const response = await send(
-        { id: nextId++, kind: "load", table: data },
+        {
+          id: nextId++,
+          kind: "load",
+          table: data,
+          ...(options?.engineOptions ? { engineOptions: options.engineOptions } : {}),
+        },
         transferables,
       );
       return response.kind === "loaded" ? response.rowCount : 0;
     },
-    async loadCsv(file, onProgress) {
+    async loadCsv(file, onProgress, options) {
       const response = await send(
-        { id: nextId++, kind: "loadCsv", file },
+        {
+          id: nextId++,
+          kind: "loadCsv",
+          file,
+          ...(options?.engineOptions ? { engineOptions: options.engineOptions } : {}),
+        },
         [],
         onProgress,
       );
@@ -218,6 +266,7 @@ export function createPivotWorkerClient(worker: Worker): PivotWorkerClient {
           kind: "loadJson",
           file,
           ...(options?.fieldTypes ? { fieldTypes: options.fieldTypes } : {}),
+          ...(options?.engineOptions ? { engineOptions: options.engineOptions } : {}),
         },
         [],
         options?.onProgress,
@@ -232,6 +281,7 @@ export function createPivotWorkerClient(worker: Worker): PivotWorkerClient {
           url,
           ...(options?.headers ? { headers: options.headers } : {}),
           ...(options?.fieldTypes ? { fieldTypes: options.fieldTypes } : {}),
+          ...(options?.engineOptions ? { engineOptions: options.engineOptions } : {}),
         },
         [],
         options?.onProgress,
@@ -253,7 +303,10 @@ export function createPivotWorkerClient(worker: Worker): PivotWorkerClient {
 // Worker bootstrap: only when actually running inside a dedicated worker.
 const scope = globalThis as unknown as {
   WorkerGlobalScope?: unknown;
-  self?: { postMessage: (m: unknown, o?: { transfer: ArrayBuffer[] }) => void; onmessage: unknown };
+  self?: {
+    postMessage: (m: unknown, o?: { transfer: ArrayBuffer[] }) => void;
+    onmessage: unknown;
+  };
 };
 if (
   typeof scope.WorkerGlobalScope !== "undefined" &&

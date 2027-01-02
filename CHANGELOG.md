@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+- Memory-budget guard + sparse aggregation (external-review P0):
+  dense aggregation state is estimated before allocation
+  (`measures x rowGroups x colGroups`); over `maxStateBytes`
+  (default 256 MiB) the kernel aggregates sparsely over non-empty
+  cells only, with dense-identical results for all aggregators,
+  show-as transforms and decimal exactText. Dense result matrices
+  over `maxResultBytes` (default 512 MiB) throw CC033 with a
+  repair hint instead of OOM; `topN`/`summaryFilter` are evaluated
+  on sparse state before materializing, so they can rescue
+  oversized results. `stats.execution` reports dense/sparse.
+  See docs/memory-budget.md.
+- PivotEngine correctness (external-review P0): multi-level
+  subtotals now merge every prefix level (previously only the
+  first), and summaryFilter, topNOthers, custom summaries,
+  calculated fields, measure-in-rows, subtotalAgg and collapsed
+  groups all match `pivot()` exactly — enforced by new
+  differential tests (representative matrix + 120 seeded random
+  specs + decimal exactText). Also fixed kernel totals not being
+  accumulated when grand totals were hidden but index show-as /
+  measure sort / summary filter / Top N needed them.
+- Worker holds a long-lived PivotEngine: post-processing-only
+  spec changes reuse cached aggregations in the worker;
+  transferred result buffers are independent copies and cannot
+  detach cache state. Load requests accept `engineOptions`.
+- PivotEngine cache is byte-bounded LRU: `maxCacheBytes`
+  (default 128 MiB) alongside `maxEntries`; hits refresh recency
+  (previously FIFO-like); `cacheBytes` / `stats.evictions` added.
+
 ## 1.0.0 — 2027-01-02 (API freeze, Arrow/projection, real-stack path)
 
 First stable release. PivotSpec v1 and the public package APIs are

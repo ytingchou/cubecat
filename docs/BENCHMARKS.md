@@ -229,3 +229,20 @@ Honest reading:
   rounds completed. Headless-shell Chromium on shared CPU —
   a desktop Chrome with GPU compositing will scroll both
   smoother; heap and DOM ratios are the transferable figures.
+
+## Sparse / high-cardinality scenario (memory guard)
+
+External review found the dense aggregation state is
+O(measures x rowGroups x colGroups): 10,000 rows with 10,000 x
+10,000 groups would allocate ~1.1 GiB of state plus a ~763 MiB
+result. With the memory-budget planner (docs/memory-budget.md),
+measured locally (Node, same machine class as above):
+
+| Case | Result |
+|---|---|
+| 10k x 10k, sum, no reduction | CC033 thrown in ~120 ms, no matrix allocated |
+| 10k x 10k, `topN: 10, topNOthers: true` | sparse execution, ~210-270 ms, exact grand/Others totals |
+| Forced sparse (`maxStateBytes: 1`) vs dense | identical cells/exactText across all aggregators + 13 show-as (tests) |
+
+Dense-path performance is unchanged (planner is one estimate
+before allocation).

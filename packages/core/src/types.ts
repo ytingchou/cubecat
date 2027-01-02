@@ -145,7 +145,13 @@ export interface PivotSpec {
   groups?: Array<{
     field: string;
     as: string;
-    kind: "date-day" | "date-week" | "date-month" | "date-quarter" | "date-year" | "number-bin";
+    kind:
+      | "date-day"
+      | "date-week"
+      | "date-month"
+      | "date-quarter"
+      | "date-year"
+      | "number-bin";
     binSize?: number;
   }>;
 }
@@ -195,6 +201,14 @@ export interface PivotResult {
     computeMs: number;
     /** Bytes held by the result matrix. */
     resultBytes: number;
+    /**
+     * Aggregation execution path: "dense" typed-array state, or
+     * "sparse" Map state chosen when the estimated dense state
+     * exceeded the memory budget (see KernelOptions).
+     */
+    execution?: "dense" | "sparse";
+    /** Estimated dense aggregation-state bytes (planner input). */
+    estimatedStateBytes?: number;
   };
 }
 

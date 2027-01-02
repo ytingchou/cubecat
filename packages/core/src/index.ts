@@ -6,6 +6,11 @@ export {
   type Column,
 } from "./table.js";
 export { pivot, explainPivot, type PivotOptions } from "./pivot.js";
+export {
+  DEFAULT_MAX_RESULT_BYTES,
+  DEFAULT_MAX_STATE_BYTES,
+  type KernelOptions,
+} from "./kernel.js";
 export { validatePivotSpec, assertValidPivotSpec } from "./validate.js";
 export {
   cellAt,
@@ -24,8 +29,20 @@ export {
 export { serializeTable, deserializeTable, type SerializedTable } from "./serialize.js";
 export { TableBuilder } from "./builder.js";
 export { parseCsvStream, parseCsvText, type CsvOptions } from "./csv.js";
-export { isOpfsAvailable, saveToOpfs, openFromOpfs, listOpfsFiles, deleteFromOpfs } from "./opfs.js";
-export { parseDecimal, formatDecimal, decimalToNumber, type DecimalType, type FieldTypeOption } from "./decimal.js";
+export {
+  isOpfsAvailable,
+  saveToOpfs,
+  openFromOpfs,
+  listOpfsFiles,
+  deleteFromOpfs,
+} from "./opfs.js";
+export {
+  parseDecimal,
+  formatDecimal,
+  decimalToNumber,
+  type DecimalType,
+  type FieldTypeOption,
+} from "./decimal.js";
 export type { TableBuilderOptions } from "./builder.js";
 export {
   tableFromJsonStream,
@@ -35,11 +52,21 @@ export {
   type JsonStreamOptions,
 } from "./json.js";
 export { exportCsv, exportTsv } from "./export.js";
-export { PivotEngine } from "./engine.js";
+export {
+  PivotEngine,
+  DEFAULT_MAX_CACHE_BYTES,
+  type PivotEngineOptions,
+} from "./engine.js";
 export { exportXlsx } from "./xlsx.js";
 export { drillThrough } from "./drill.js";
 export { exportHtml, exportText, exportXml } from "./exportFormats.js";
-export { columnHeaderLevels, headerLevelCount, headerSpans, rowHeaderLevels, type HeaderSpan } from "./header.js";
+export {
+  columnHeaderLevels,
+  headerLevelCount,
+  headerSpans,
+  rowHeaderLevels,
+  type HeaderSpan,
+} from "./header.js";
 export {
   RollupCache,
   canonicalSpecJson,

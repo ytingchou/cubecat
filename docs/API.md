@@ -44,9 +44,18 @@ TypeScript; everything in `@cubecat/core` is SSR-safe and dependency-free.
   `columnSort`, `totals`, `topN`, `valuesPosition` (`"inner"` Excel /
   `"outer"` DevExpress double header), `subtotals`, `collapsedGroups`,
   `calculatedFields`, `groups` (date-month/date-year/number-bin).
-- `new PivotEngine(table)` — incremental: `.pivot(spec)` reuses the
-  aggregation when only showAs/sort/TopN/subtotals/calculated change;
-  `.stats` = `{ fullComputes, cacheHits }`; `.clear()`.
+- `new PivotEngine(table, options?)` — incremental: `.pivot(spec, options?)`
+  reuses the aggregation when only showAs/sort/TopN(+Others)/
+  summaryFilter/subtotals (all levels)/collapsed/calculated/custom/
+  valuesPosition change; results are identical to `pivot()`
+  (differential-tested). `.stats` = `{ fullComputes, cacheHits,
+evictions }`; `.cacheBytes`; `.clear()`. Options: `maxEntries`
+  (32), `maxCacheBytes` (128 MiB), kernel memory budgets.
+- `pivot(table, spec, options?)` memory budgets: `maxStateBytes`
+  (256 MiB; over it aggregation goes sparse) and `maxResultBytes`
+  (512 MiB; over it throws CC033 with a repair hint). See
+  docs/memory-budget.md. `result.stats.execution` is
+  `"dense" | "sparse"`.
 - `validatePivotSpec(table, spec): Diagnostic[]` — stable `CC0xx`
   codes with fix hints (AI-agent self-repair).
   `assertValidPivotSpec(table, spec)` throws on errors.
@@ -147,6 +156,7 @@ Server Component just works; `@cubecat/core` itself is SSR-safe.
   (`SerializedTable.knownFieldNames`, additive).
 
 ## Contracts (frozen for 1.0)
+
 - `PivotResult.rowKeys` has no entry for the grand-total row;
   `rowKinds` marks it `"grandTotal"`. Subtotal rows carry
   `"<member> Subtotal"` in the next key slot.
@@ -157,4 +167,8 @@ Server Component just works; `@cubecat/core` itself is SSR-safe.
 - `valuesPosition: "rows"` puts measure names in the last row-key
   slot; columnKeys then hold only column-dimension tuples.
 - `onCellEdit` value is `number | string` (select/date editors).
-- `PivotEngine` cache is LRU-bounded (`maxEntries`, default 32).
+- `PivotEngine` cache is LRU-bounded by entries (`maxEntries`,
+  default 32) and estimated bytes (`maxCacheBytes`, default
+  128 MiB); hits refresh recency. Worker pivot runs on a
+  long-lived engine; transferred result buffers are independent
+  copies and never detach cached state.
