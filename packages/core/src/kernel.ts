@@ -4,6 +4,14 @@ import type { PivotResult, PivotSpec, Scalar } from "./types.js";
 import { assertValidPivotSpec } from "./validate.js";
 import { applyShowAs } from "./showAs.js";
 import { buildFilterMask, buildGroups } from "./groups.js";
+import {
+  allocateResultCells,
+  allocateResultExactText,
+  assertResultBudget,
+  DEFAULT_MAX_RESULT_BYTES,
+} from "./budget.js";
+
+export { DEFAULT_MAX_RESULT_BYTES };
 
 /**
  * The aggregation kernel.
@@ -42,7 +50,6 @@ export interface KernelOptions {
 }
 
 export const DEFAULT_MAX_STATE_BYTES = 256 * 1024 * 1024;
-export const DEFAULT_MAX_RESULT_BYTES = 512 * 1024 * 1024;
 
 interface SparseState {
   count: number;
@@ -53,26 +60,6 @@ interface SparseState {
   first: number;
   last: number;
   exact: bigint | null;
-}
-
-function resultTooLarge(
-  estimatedBytes: number,
-  budget: number,
-  rows: number,
-  cols: number,
-): Error {
-  const mb = (n: number) => `${(n / (1024 * 1024)).toFixed(1)} MiB`;
-  return Object.assign(
-    new Error(
-      `[CC033] Pivot result matrix would be ~${mb(estimatedBytes)} ` +
-        `(${rows.toLocaleString()} rows x ${cols.toLocaleString()} columns), ` +
-        `over the ${mb(budget)} result budget. ` +
-        `Hint: add a filter, Top N (topN), a summaryFilter, group the ` +
-        `high-cardinality dimension into ranges, or raise ` +
-        `options.maxResultBytes if the host can afford it.`,
-    ),
-    { code: "CC033" },
-  );
 }
 
 export function pivotCore(
@@ -146,38 +133,40 @@ export function pivotCore(
     valuesPosition === "outer"
       ? M * (C + (showRowTotal ? 1 : 0))
       : (C + (showRowTotal ? 1 : 0)) * M;
-  const bytesPerResultCell = 8 + (hasDecimal ? 8 : 0);
   const canShrinkRows =
     (spec.topN !== undefined && spec.topN > 0) || spec.summaryFilter !== undefined;
   if (!canShrinkRows) {
-    const estimated = (R + 2) * outColsUpper * bytesPerResultCell;
-    if (estimated > maxResultBytes) {
-      throw resultTooLarge(estimated, maxResultBytes, R + 2, outColsUpper);
-    }
+    assertResultBudget(R + 2, outColsUpper, {
+      maxResultBytes,
+      exactText: hasDecimal,
+    });
   }
 
   // Dense planes (allocated only on the dense path).
-  const sum = sparse ? null : new Float64Array(stateSize);
+  // budget-exempt: aggregation state, bounded by maxStateBytes
+  // via the planner estimate above (sparse path beyond it).
+  const sum = sparse ? null : new Float64Array(stateSize); // budget-exempt: state plane (maxStateBytes planner)
   const count = sparse ? null : new Int32Array(stateSize);
   const min =
     !sparse && aggs.has("min")
-      ? new Float64Array(stateSize).fill(Number.POSITIVE_INFINITY)
+      ? new Float64Array(stateSize).fill(Number.POSITIVE_INFINITY) // budget-exempt: state plane (maxStateBytes planner)
       : null;
   const max =
     !sparse && aggs.has("max")
-      ? new Float64Array(stateSize).fill(Number.NEGATIVE_INFINITY)
+      ? new Float64Array(stateSize).fill(Number.NEGATIVE_INFINITY) // budget-exempt: state plane (maxStateBytes planner)
       : null;
   const sumSq =
     !sparse && (aggs.has("variance") || aggs.has("stddev"))
-      ? new Float64Array(stateSize)
+      ? new Float64Array(stateSize) // budget-exempt: state plane (maxStateBytes planner)
       : null;
   const firstVal =
-    !sparse && aggs.has("first") ? new Float64Array(stateSize).fill(Number.NaN) : null;
+    !sparse && aggs.has("first") ? new Float64Array(stateSize).fill(Number.NaN) : null; // budget-exempt: state plane (maxStateBytes planner)
   const lastVal =
-    !sparse && aggs.has("last") ? new Float64Array(stateSize).fill(Number.NaN) : null;
+    !sparse && aggs.has("last") ? new Float64Array(stateSize).fill(Number.NaN) : null; // budget-exempt: state plane (maxStateBytes planner)
   // Exact BigInt sums for Oracle NUMBER(p,s) measures.
+  // budget-exempt: exact-decimal state plane (maxStateBytes).
   const exactSum: Array<bigint | null> =
-    !sparse && hasDecimal ? new Array(stateSize).fill(null) : [];
+    !sparse && hasDecimal ? new Array(stateSize).fill(null) : []; // budget-exempt: state plane (maxStateBytes planner)
   // Sparse state: only non-empty (measure,row,col) cells, totals
   // included. Key is the composite index while it stays a safe
   // integer, else a string tuple.
@@ -394,7 +383,9 @@ export function pivotCore(
   if (!sparse) {
     const fullRows = R + 1;
     const fullCols = (C + 1) * M;
-    const full = new Float64Array(fullRows * fullCols);
+    // budget-exempt: dense show-as plane, same cell count as the
+    // aggregation state, bounded by maxStateBytes (planner).
+    const full = new Float64Array(fullRows * fullCols); // budget-exempt: see above // budget-exempt: state plane (maxStateBytes planner)
     for (let r = 0; r < fullRows; r++) {
       for (let c = 0; c < C + 1; c++) {
         for (let m = 0; m < M; m++) {
@@ -465,11 +456,10 @@ export function pivotCore(
   const outCols = outColsUpper;
   // Actual-size result guard (the early check used an upper bound;
   // row-reducing specs land here with their true output size).
-  const resultBytes = outRows * outCols * bytesPerResultCell;
-  if (resultBytes > maxResultBytes) {
-    throw resultTooLarge(resultBytes, maxResultBytes, outRows, outCols);
-  }
-  const cells = new Float64Array(outRows * outCols).fill(Number.NaN);
+  const cells = allocateResultCells(outRows, outCols, {
+    maxResultBytes,
+    exactText: hasDecimal,
+  }).fill(Number.NaN);
 
   const dstColOf = (m: number, srcCol: number): number =>
     valuesPosition === "outer"
@@ -519,7 +509,7 @@ export function pivotCore(
   // Exact decimal text for NUMBER(p,s) sum measures (showAs=value only).
   let exactText: Array<string | null> | undefined;
   if (hasDecimal) {
-    exactText = new Array<string | null>(outRows * outCols).fill(null);
+    exactText = allocateResultExactText(outRows, outCols, { maxResultBytes });
     const exactAt = (m: number, r: number, c: number): string | null => {
       if (!isDecimalMeasure[m] || spec.values[m]!.agg !== "sum") return null;
       if ((spec.values[m]!.showAs ?? "value") !== "value") return null;

@@ -508,3 +508,213 @@ describe("worker handler uses long-lived PivotEngine", () => {
     expectSameResult(second.response.result, pivot(table, percentSpec), "worker-2");
   });
 });
+
+/**
+ * Memory-limit differential (external review round 2): under a
+ * tight maxResultBytes, pivot() / PivotEngine / worker must behave
+ * identically — same result, or same CC033. Regression suite for:
+ * engine baseSpec stripping topN/summaryFilter and defeating the
+ * sparse reduction rescue, and post-processing (subtotal merge,
+ * calculated fields, transpose) bypassing the result budget.
+ */
+describe("differential under memory limits (pivot vs engine vs worker)", () => {
+  type Outcome =
+    | { ok: true; result: PivotResult }
+    | { ok: false; code: string };
+  const attempt = (fn: () => PivotResult): Outcome => {
+    try {
+      return { ok: true, result: fn() };
+    } catch (error) {
+      return { ok: false, code: (error as { code?: string }).code ?? "?" };
+    }
+  };
+  const workerAttempt = async (
+    t: ColumnarTable,
+    spec: PivotSpec,
+    budgets: { maxResultBytes: number; maxStateBytes?: number },
+  ): Promise<Outcome> => {
+    const handler = createWorkerHandler();
+    const { data } = serializeTable(t);
+    await handler({ id: 1, kind: "load", table: data, engineOptions: budgets });
+    const { response } = await handler({ id: 2, kind: "pivot", spec });
+    if (response.kind === "result") return { ok: true, result: response.result };
+    if (response.kind === "error") {
+      return { ok: false, code: response.message.includes("[CC033]") ? "CC033" : "?" };
+    }
+    throw new Error(`unexpected worker response ${response.kind}`);
+  };
+  const expectConsistent = async (
+    t: ColumnarTable,
+    spec: PivotSpec,
+    budgets: { maxResultBytes: number; maxStateBytes?: number },
+    label: string,
+  ) => {
+    const direct = attempt(() => pivot(t, spec, budgets));
+    const engine = new PivotEngine(t, budgets);
+    const viaEngine = attempt(() => engine.pivot(spec));
+    // Second call exercises the cached (or repeated-fallback) path.
+    const viaEngine2 = attempt(() => engine.pivot(spec));
+    const viaWorker = await workerAttempt(t, spec, budgets);
+    for (const [path, outcome] of [
+      ["engine", viaEngine],
+      ["engine-cached", viaEngine2],
+      ["worker", viaWorker],
+    ] as const) {
+      expect(outcome.ok, `${label} ${path} ok=${outcome.ok} direct ok=${direct.ok}`).toBe(
+        direct.ok,
+      );
+      if (direct.ok && outcome.ok) {
+        expectSameResult(outcome.result, direct.result, `${label}-${path}`);
+        // Final-result guarantee on every path.
+        const bytes =
+          outcome.result.cells.byteLength +
+          (outcome.result.exactText ? outcome.result.exactText.length * 8 : 0);
+        expect(bytes, `${label} ${path} final bytes`).toBeLessThanOrEqual(
+          budgets.maxResultBytes,
+        );
+      }
+      if (!direct.ok && !outcome.ok) {
+        expect(outcome.code, `${label} ${path} code`).toBe(direct.code);
+        expect(direct.code).toBe("CC033");
+      }
+    }
+    return direct;
+  };
+
+  it("review case: subtotal merge cannot exceed maxResultBytes (96/112/120)", async () => {
+    const t = ColumnarTable.fromRows([
+      { a: "A", b: "x", c: "c0", v: 1 },
+      { a: "A", b: "x", c: "c1", v: 2 },
+      { a: "A", b: "y", c: "c2", v: 3 },
+      { a: "A", b: "y", c: "c3", v: 4 },
+    ]);
+    const spec: PivotSpec = {
+      version: 1,
+      rows: ["a", "b", "c"],
+      columns: [],
+      values: [{ field: "v", agg: "sum" }],
+      subtotals: true,
+    };
+    // Kernel result is 80 bytes; merged result is 128 bytes.
+    for (const maxResultBytes of [96, 112, 120]) {
+      const outcome = await expectConsistent(t, spec, { maxResultBytes }, `b${maxResultBytes}`);
+      expect(outcome.ok).toBe(false);
+    }
+    const ok = await expectConsistent(t, spec, { maxResultBytes: 128 }, "b128");
+    expect(ok.ok).toBe(true);
+  });
+
+  it("small-budget matrix: topN/summaryFilter/subtotal/collapsed/layout/calc", async () => {
+    const specs: Array<[string, PivotSpec]> = [
+      ["plain", base],
+      ["topN", { ...base, topN: 3 }],
+      ["topNOthers", { ...base, topN: 3, topNOthers: true }],
+      ["summaryFilter", { ...base, summaryFilter: { measure: "Price", op: "gt", value: 4000 } }],
+      ["subtotals", { ...base, subtotals: true }],
+      ["subtotals-top", { ...base, subtotals: "top" }],
+      ["collapsed", { ...base, collapsedGroups: regions }],
+      ["collapsed+top", { ...base, subtotals: "top", collapsedGroups: regions }],
+      ["topN+subtotals", { ...base, topN: 3, subtotals: true }],
+      [
+        "summaryFilter+subtotals",
+        { ...base, subtotals: true, summaryFilter: { measure: "Price", op: "gt", value: 4000 } },
+      ],
+      ["values-rows", { ...base, valuesPosition: "rows" }],
+      ["values-rows+subtotals", { ...base, valuesPosition: "rows", subtotals: true }],
+      ["outer", { ...base, valuesPosition: "outer" }],
+      [
+        "calc",
+        { ...base, calculatedFields: [{ name: "Margin", expression: "Price - Cost" }] },
+      ],
+      [
+        "calc+subtotals",
+        {
+          ...base,
+          subtotals: true,
+          calculatedFields: [{ name: "Margin", expression: "Price - Cost" }],
+        },
+      ],
+    ];
+    for (const maxResultBytes of [64, 128, 256, 512, 1024, 4096, 1_000_000]) {
+      for (const [label, spec] of specs) {
+        await expectConsistent(table, spec, { maxResultBytes }, `${label}@${maxResultBytes}`);
+      }
+    }
+  });
+
+  it("high-cardinality sparse rescue works on engine and worker (topN + summaryFilter)", async () => {
+    const diag = ColumnarTable.fromRows(
+      Array.from({ length: 3_000 }, (_, i) => ({
+        a: `A${i}`,
+        b: `B${i}`,
+        v: i < 10 ? 100 : 1,
+      })),
+    );
+    const budgets = { maxResultBytes: 1024 * 1024, maxStateBytes: 1024 * 1024 };
+    const topSpec: PivotSpec = {
+      version: 1,
+      rows: ["a"],
+      columns: ["b"],
+      values: [{ field: "v", agg: "sum", alias: "V" }],
+      topN: 10,
+    };
+    const top = await expectConsistent(diag, topSpec, budgets, "diag-topN");
+    expect(top.ok).toBe(true);
+    const sfSpec: PivotSpec = {
+      ...topSpec,
+      topN: undefined,
+      summaryFilter: { measure: "V", op: "gt", value: 50 },
+    };
+    delete sfSpec.topN;
+    const sf = await expectConsistent(diag, sfSpec, budgets, "diag-summaryFilter");
+    expect(sf.ok).toBe(true);
+    // Without reduction every path throws CC033.
+    const plain: PivotSpec = { ...topSpec };
+    delete plain.topN;
+    const none = await expectConsistent(diag, plain, budgets, "diag-plain");
+    expect(none.ok).toBe(false);
+    // Fallback is observable and uncached.
+    const engine = new PivotEngine(diag, budgets);
+    engine.pivot(topSpec);
+    engine.pivot(topSpec);
+    expect(engine.stats.fallbacks).toBe(2);
+  });
+
+  it("lazy subtotal levels: 6 dimensions, no subtotals = 1 aggregation", () => {
+    const t = ColumnarTable.fromRows(
+      Array.from({ length: 2_000 }, (_, i) => ({
+        d1: `a${i % 3}`,
+        d2: `b${i % 4}`,
+        d3: `c${i % 5}`,
+        d4: `d${i % 2}`,
+        d5: `e${i % 3}`,
+        d6: `f${i % 4}`,
+        v: i % 7,
+      })),
+    );
+    const spec: PivotSpec = {
+      version: 1,
+      rows: ["d1", "d2", "d3", "d4", "d5", "d6"],
+      columns: [],
+      values: [{ field: "v", agg: "sum" }],
+    };
+    const engine = new PivotEngine(t);
+    expectSameResult(engine.pivot(spec), pivot(t, spec), "6dim-plain");
+    expect(engine.stats.fullComputes).toBe(1);
+    expect(engine.stats.levelBaseComputes).toBe(0); // was 5 eager levels
+    expectSameResult(
+      engine.pivot({ ...spec, subtotals: true }),
+      pivot(t, { ...spec, subtotals: true }),
+      "6dim-subtotals",
+    );
+    expect(engine.stats.levelBaseComputes).toBe(5);
+    // Cached levels are reused, not recomputed.
+    engine.pivot({ ...spec, subtotals: "top" });
+    expect(engine.stats.levelBaseComputes).toBe(5);
+    // Collapsed-everything only reads level 1.
+    const collapsedOnly = new PivotEngine(t);
+    const collapsedSpec = { ...spec, collapsedGroups: ["a0", "a1", "a2"] };
+    expectSameResult(collapsedOnly.pivot(collapsedSpec), pivot(t, collapsedSpec), "6dim-collapsed");
+    expect(collapsedOnly.stats.levelBaseComputes).toBe(1);
+  });
+});

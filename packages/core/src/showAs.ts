@@ -23,7 +23,7 @@ export function applyShowAs(
     const showAs = measure.showAs ?? "value";
     if (showAs === "value") return;
     // Snapshot this measure's plane; transforms read original values.
-    const plane = new Float64Array(rows * colGroups);
+    const plane = new Float64Array(rows * colGroups); // budget-exempt: single-measure snapshot, bounded by the input result/state plane
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < colGroups; c++) plane[r * colGroups + c] = at(r, c, m);
     const p = (r: number, c: number) => plane[r * colGroups + c]!;

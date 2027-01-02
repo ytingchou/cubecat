@@ -5,8 +5,14 @@ import {
   applyCalculatedFields,
   applyCustomAggregators,
   materializeGroups,
+  neededSubtotalLevels,
   transposeMeasuresToRows,
 } from "./post.js";
+import {
+  allocateResultCells,
+  allocateResultExactText,
+  assertResultWithinBudget,
+} from "./budget.js";
 
 export function explainPivot(
   table: ColumnarTable,
@@ -54,7 +60,7 @@ export function pivot(
     result = applyCustomAggregators(effectiveTable, coreSpec, result, options);
   }
   if (spec.calculatedFields?.length) {
-    result = applyCalculatedFields(result, spec);
+    result = applyCalculatedFields(result, spec, options);
   }
 
   const wantSubtotals =
@@ -63,7 +69,11 @@ export function pivot(
   if (wantSubtotals && spec.rows.length > 1) {
     result = mergeSubtotals(effectiveTable, coreSpec, result, options);
   }
-  if (measureInRows) result = transposeMeasuresToRows(result, spec);
+  if (measureInRows) result = transposeMeasuresToRows(result, spec, options);
+  // Final guarantee: whatever post-processing did, the returned
+  // matrix fits maxResultBytes (allocations already gated in
+  // budget.ts; this catches any future path that forgets).
+  assertResultWithinBudget(result, options);
   result.stats.computeMs = performance.now() - started;
   return result;
 }
@@ -76,8 +86,11 @@ function mergeSubtotals(
 ): PivotResult {
   // Multi-level subtotals: one subtotal result per prefix length
   // (1..rows-1), each honoring custom-total aggregation overrides.
-  const levels: Array<{ result: PivotResult; byKey: Map<string, number> }> = [];
-  for (let level = 1; level < spec.rows.length; level++) {
+  const levels = new Map<
+    number,
+    { result: PivotResult; byKey: Map<string, number> }
+  >();
+  for (const level of neededSubtotalLevels(spec, base)) {
     const subSpec: PivotSpec = {
       ...spec,
       rows: spec.rows.slice(0, level),
@@ -97,7 +110,7 @@ function mergeSubtotals(
     subtotal.rowKeys.forEach((key, i) =>
       byKey.set(key.map((k) => String(k ?? "")).join("\u0001"), i),
     );
-    levels.push({ result: subtotal, byKey });
+    levels.set(level, { result: subtotal, byKey });
   }
   const collapsed = new Set(spec.collapsedGroups ?? []);
   const position = spec.subtotals === "top" ? "top" : "bottom";
@@ -115,7 +128,7 @@ function mergeSubtotals(
       .map((k) => String(k ?? ""))
       .join("\u0001");
   const subtotalRow = (row: number, level: number): OutRow => {
-    const { result: subtotal, byKey } = levels[level - 1]!;
+    const { result: subtotal, byKey } = levels.get(level)!;
     const key = base.rowKeys[row]!.slice(0, level);
     return {
       kind: "subtotal",
@@ -166,9 +179,12 @@ function mergeSubtotals(
   }
 
   const cols = base.columnCount;
-  const cells = new Float64Array(out.length * cols);
+  const cells = allocateResultCells(out.length, cols, {
+    ...options,
+    exactText: base.exactText !== undefined,
+  });
   const exactText = base.exactText
-    ? new Array<string | null>(out.length * cols).fill(null)
+    ? allocateResultExactText(out.length, cols, options)
     : undefined;
   out.forEach((row, dst) => {
     if (row.sourceRow < 0) return;
@@ -191,6 +207,7 @@ function mergeSubtotals(
     rowKeys: out.map((r) => r.key),
     rowKinds: out.map((r) => r.kind),
     rowCount: out.length,
+    stats: { ...base.stats, resultBytes: cells.byteLength },
   };
 }
 

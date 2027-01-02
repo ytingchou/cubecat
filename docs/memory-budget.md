@@ -77,11 +77,33 @@ true` succeeds sparsely (~210-270 ms locally, mostly group
 encoding) and returns exact totals, while the unreduced spec
 throws CC033 in ~120 ms without allocating the matrix.
 
+The budget covers the **final** returned matrix, not just the
+kernel's: subtotal merge, calculated fields, custom summaries,
+measure-in-rows transpose, engine materialization and result
+copies all allocate through the single gate in
+`packages/core/src/budget.ts` (`allocateResultCells` /
+`allocateResultExactText` / `copyResultCells`), and both
+`pivot()` and `PivotEngine.pivot()` re-assert the finished
+result before returning. A grep gate
+(`packages/core/test/budget-gate.test.ts`, part of
+`npm run verify`) fails if kernel/pivot/engine/post/showAs/rollup
+gain a raw `new Float64Array` / `new Array<...>` allocation
+without a `budget-exempt:` justification naming the bounding
+budget (aggregation state under `maxStateBytes`, show-as snapshot
+bounded by its input plane, rollup copy bounded by payload
+length). Hosts can pre-check with the exported
+`assertResultBudget(rows, cols, options)` /
+`resultMatrixBytes(...)` and detect the guard via
+`isResultBudgetError(error)` (error `code: "CC033"`).
+
 ## Engine cache bounds
 
-`PivotEngine` caches one base aggregation plus one subtotal base
-per row-prefix level per aggregation key. The cache is LRU by
-both:
+`PivotEngine` caches one base aggregation per aggregation key;
+subtotal bases per row-prefix level are computed **lazily**, only
+when a spec reads that level (`stats.levelBaseComputes` counts
+them). A 6-dimension spec without subtotals costs one
+aggregation, not six; a fully-collapsed spec reads only level 1.
+The cache is LRU by both:
 
 - `maxEntries` (default 32), and
 - `maxCacheBytes` (default **128 MiB**, estimated from cells +
@@ -102,12 +124,28 @@ including multi-level subtotals, collapsed groups, custom
 summaries, calculated fields, measure-in-rows and decimal
 exactText.
 
+That contract also holds **under memory limits**. The cached
+base strips `topN`/`summaryFilter`, so its unreduced matrix can
+exceed `maxResultBytes` even when `pivot()` succeeds via sparse
+row reduction; the engine must not defeat that rescue. On CC033
+with a row-reducing spec, `PivotEngine` (and therefore the
+worker) falls back to direct `pivot(table, spec)` — uncached,
+since the reduced result is not a reusable base — counted in
+`stats.fallbacks`. The differential suite runs a small-budget
+matrix (budgets x topN/summaryFilter/subtotal/collapsed/
+valuesPosition/calculated-fields x pivot/engine/worker) asserting
+identical outcomes: equal results within budget, or CC033 on
+every path.
+
 ## Limits / not yet done
 
 - No lazy/viewport result materialization yet: a legitimately
   huge result matrix still needs `maxResultBytes` raised (and the
   RAM to hold it) or a row-reducing spec. Viewport queries over
-  sparse state are the planned next step.
+  sparse state are the planned next step. Query cancellation is
+  likewise not implemented: a pivot runs to completion (or
+  CC033) once started; hosts needing cancellation should
+  terminate/recreate the worker.
 - Sparse `topNOthers` with non-`value` show-as sums transformed
   cells over dropped rows x columns (compute, not memory, cost);
   the common `value` case walks sparse entries only.

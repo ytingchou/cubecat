@@ -2,6 +2,12 @@ import { ColumnarTable, memberAt } from "./table.js";
 import type { PivotResult, PivotSpec, Scalar } from "./types.js";
 import { evalExpression } from "./expr.js";
 import type { PivotOptions } from "./pivot.js";
+import {
+  allocateResultCells,
+  allocateResultExactText,
+  copyResultCells,
+  type ResultBudgetOptions,
+} from "./budget.js";
 
 /** Post-aggregation transforms: grouping dims, calculated fields,
  *  custom summaries, measure-in-rows. */
@@ -12,6 +18,7 @@ export function materializeGroups(
   const columns = new Map(table.columns);
   for (const group of spec.groups ?? []) {
     const source = table.column(group.field);
+    // budget-exempt: per-source-row grouping labels, not a result matrix.
     const labels = new Array<string | null>(table.rowCount);
     for (let i = 0; i < table.rowCount; i++) {
       const member = memberAt(source, i);
@@ -64,6 +71,7 @@ function groupLabel(
 export function applyCalculatedFields(
   result: PivotResult,
   spec: PivotSpec,
+  options: ResultBudgetOptions = {},
 ): PivotResult {
   const calc = spec.calculatedFields!;
   const M = result.measureNames.length;
@@ -75,9 +83,12 @@ export function applyCalculatedFields(
   const newCols = outer
     ? result.columnCount + calc.length * groups
     : groups * (M + calc.length);
-  const cells = new Float64Array(rows * newCols).fill(Number.NaN);
+  const cells = allocateResultCells(rows, newCols, {
+    ...options,
+    exactText: result.exactText !== undefined,
+  }).fill(Number.NaN);
   const exactText = result.exactText
-    ? new Array<string | null>(rows * newCols).fill(null)
+    ? allocateResultExactText(rows, newCols, options)
     : undefined;
 
   const measureValue = (r: number, g: number, m: number): number =>
@@ -131,6 +142,7 @@ export function applyCalculatedFields(
     columnCount: newCols,
     columnKeys,
     measureNames: [...result.measureNames, ...calc.map((c) => c.name)],
+    stats: { ...result.stats, resultBytes: cells.byteLength },
   };
 }
 
@@ -140,7 +152,10 @@ export function applyCustomAggregators(
   result: PivotResult,
   options: PivotOptions,
 ): PivotResult {
-  const cells = new Float64Array(result.cells);
+  const cells = copyResultCells(result.cells, result.rowCount, result.columnCount, {
+    ...options,
+    exactText: result.exactText !== undefined,
+  });
   const rowIndex = new Map(result.rowKeys.map((k, i) => [k.map(String).join("\u0001"), i]));
   const colIndex = new Map(result.columnKeys.map((k, i) => [k.map(String).join("\u0001"), i]));
   spec.values.forEach((measure, m) => {
@@ -172,12 +187,17 @@ export function applyCustomAggregators(
 }
 
 /** Measure-in-rows: measures become the innermost row dimension. */
-export function transposeMeasuresToRows(result: PivotResult, spec: PivotSpec): PivotResult {
+export function transposeMeasuresToRows(
+  result: PivotResult,
+  spec: PivotSpec,
+  options: ResultBudgetOptions = {},
+): PivotResult {
   const measures = spec.values.length;
   const colGroups = result.columnCount / measures;
   const dataRows = result.hasColumnGrandTotal ? result.rowCount - 1 : result.rowCount;
   const outRows = dataRows * measures + (result.hasColumnGrandTotal ? measures : 0);
-  const cells = new Float64Array(outRows * colGroups);
+  // exactText is dropped by the transpose, so only cells count.
+  const cells = allocateResultCells(outRows, colGroups, options);
   const rowKeys: Scalar[][] = [];
   const rowKinds: PivotResult["rowKinds"] = [];
   let dst = 0;
@@ -200,5 +220,26 @@ export function transposeMeasuresToRows(result: PivotResult, spec: PivotSpec): P
     rowCount: outRows,
     columnCount: colGroups,
     columnKeys: result.columnKeys.filter((_, i) => i % measures === 0),
+    stats: { ...result.stats, resultBytes: cells.byteLength },
   };
+}
+
+/**
+ * Which subtotal prefix levels a merge actually reads, given the
+ * base result's row keys. Lazy principle: never compute a level
+ * nobody reads (a 6-dimension spec without subtotals must cost
+ * one aggregation, not six; collapsed-to-level-1 specs cost two).
+ * Shared by pivot() and PivotEngine so both paths do — and budget
+ * — exactly the same work.
+ */
+export function neededSubtotalLevels(spec: PivotSpec, base: PivotResult): number[] {
+  const all = Array.from({ length: spec.rows.length - 1 }, (_, i) => i + 1);
+  const collapsed = new Set(spec.collapsedGroups ?? []);
+  if (collapsed.size === 0) return all;
+  if (spec.subtotals === "top") return all; // top subtotals show every level
+  const dataRows = base.hasColumnGrandTotal ? base.rowCount - 1 : base.rowCount;
+  for (let r = 0; r < dataRows; r++) {
+    if (!collapsed.has(String(base.rowKeys[r]![0] ?? ""))) return all;
+  }
+  return [1]; // every top-level group collapsed: only level 1 is read
 }

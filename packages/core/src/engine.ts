@@ -5,8 +5,16 @@ import {
   applyCalculatedFields,
   applyCustomAggregators,
   materializeGroups,
+  neededSubtotalLevels,
   transposeMeasuresToRows,
 } from "./post.js";
+import {
+  allocateResultCells,
+  allocateResultExactText,
+  assertResultWithinBudget,
+  copyResultCells,
+  isResultBudgetError,
+} from "./budget.js";
 import type { PivotResult, PivotSpec, Scalar, ShowAs } from "./types.js";
 import type { ColumnarTable } from "./table.js";
 
@@ -21,12 +29,24 @@ import type { ColumnarTable } from "./table.js";
  * measure-in-rows), totals visibility — is a post-processing
  * transform over cached aggregated matrices.
  *
- * So the engine caches, per aggregation key, one base result plus
- * one subtotal base per row-prefix level (1..rows-1), each computed
- * with showAs="value", both grand totals present, inner layout, no
- * sorting/TopN/subtotals/calculated fields/custom summaries.
- * `stats.fullComputes` counts aggregation-key misses;
- * `stats.cacheHits` counts reuses.
+ * So the engine caches, per aggregation key, one base result,
+ * computed with showAs="value", both grand totals present, inner
+ * layout, no sorting/TopN/subtotals/calculated fields/custom
+ * summaries. Subtotal bases per row-prefix level are computed
+ * lazily, only when a spec actually reads that level (a
+ * 6-dimension spec without subtotals costs one aggregation, not
+ * six). `stats.fullComputes` counts aggregation-key misses;
+ * `stats.cacheHits` counts reuses; `stats.levelBaseComputes`
+ * counts lazy subtotal-base aggregations; `stats.fallbacks`
+ * counts row-reducing specs served by direct pivot() (below).
+ *
+ * Sparse/reduction rescue: the cached base strips topN /
+ * summaryFilter, so a high-cardinality base can exceed
+ * maxResultBytes (CC033) even though pivot() would succeed by
+ * reducing rows on sparse state first. The engine must never
+ * defeat the kernel's sparse/reduction path: on CC033 with a
+ * row-reducing spec it falls back to direct pivot(table, spec)
+ * (uncached — the reduced result is not a reusable base).
  *
  * Correctness contract: for any spec, engine.pivot(spec) is
  * semantically identical to pivot(table, spec) — same rowKeys,
@@ -43,7 +63,9 @@ import type { ColumnarTable } from "./table.js";
  *
  * Honest limits:
  * - Changing rows/columns/values/filters/groups/subtotalAgg is a
- *   full compute (including every subtotal-level base).
+ *   full compute (subtotal-level bases still lazy per level).
+ * - Row-reducing specs whose unreduced base exceeds the result
+ *   budget are not cached; each call re-runs direct pivot().
  * - Post-processing still allocates a fresh result matrix per call
  *   (callers may mutate results safely); it is O(result cells), not
  *   O(source rows).
@@ -59,15 +81,23 @@ export const DEFAULT_MAX_CACHE_BYTES = 128 * 1024 * 1024;
 
 interface CacheEntry {
   base: PivotResult;
-  /** Subtotal bases per prefix level 1..rows-1 (index level-1). */
-  levelBases: PivotResult[];
+  /** First spec seen for this aggregation key (level-base source). */
+  spec: PivotSpec;
+  /** Lazily computed subtotal bases, by prefix level 1..rows-1. */
+  levelBases: Map<number, PivotResult>;
   /** Table with grouping dimensions materialized (for custom aggs). */
   table: ColumnarTable;
   bytes: number;
 }
 
 export class PivotEngine {
-  readonly stats = { fullComputes: 0, cacheHits: 0, evictions: 0 };
+  readonly stats = {
+    fullComputes: 0,
+    cacheHits: 0,
+    evictions: 0,
+    levelBaseComputes: 0,
+    fallbacks: 0,
+  };
   private cache = new Map<string, CacheEntry>();
   private cacheBytesTotal = 0;
 
@@ -86,35 +116,54 @@ export class PivotEngine {
     options: Pick<PivotOptions, "customAggregators"> = {},
   ): PivotResult {
     const started = performance.now();
+    try {
+      const result = this.pivotCached(spec, options);
+      // Final guarantee, mirroring pivot(): the returned matrix
+      // fits maxResultBytes whatever post-processing did.
+      assertResultWithinBudget(result, this.kernelOptions());
+      result.stats.computeMs = performance.now() - started;
+      return result;
+    } catch (error) {
+      // Never defeat the kernel's sparse/reduction rescue: if the
+      // unreduced cached base (or a subtotal level base) exceeds
+      // the result budget but the spec can shrink rows, direct
+      // pivot() evaluates topN/summaryFilter on sparse state
+      // before materializing and may succeed. Uncached by design.
+      const canReduceRows =
+        (spec.topN !== undefined && spec.topN > 0) ||
+        spec.summaryFilter !== undefined;
+      if (!isResultBudgetError(error) || !canReduceRows) throw error;
+      this.stats.fallbacks++;
+      return pivot(this.table, spec, { ...this.kernelOptions(), ...options });
+    }
+  }
+
+  private kernelOptions(): KernelOptions {
+    return {
+      ...(this.options.maxStateBytes !== undefined
+        ? { maxStateBytes: this.options.maxStateBytes }
+        : {}),
+      ...(this.options.maxResultBytes !== undefined
+        ? { maxResultBytes: this.options.maxResultBytes }
+        : {}),
+    };
+  }
+
+  private pivotCached(
+    spec: PivotSpec,
+    options: Pick<PivotOptions, "customAggregators">,
+  ): PivotResult {
     const key = aggregationKey(spec);
     let entry = this.cache.get(key);
     if (!entry) {
       this.stats.fullComputes++;
-      const kernelOptions: KernelOptions = {
-        ...(this.options.maxStateBytes !== undefined
-          ? { maxStateBytes: this.options.maxStateBytes }
-          : {}),
-        ...(this.options.maxResultBytes !== undefined
-          ? { maxResultBytes: this.options.maxResultBytes }
-          : {}),
-      };
-      const base = pivot(this.table, baseSpec(spec), kernelOptions);
-      const levelBases: PivotResult[] = [];
-      for (let level = 1; level < spec.rows.length; level++) {
-        levelBases.push(
-          pivot(
-            this.table,
-            baseSpec(spec, spec.rows.slice(0, level), true),
-            kernelOptions,
-          ),
-        );
-      }
+      const base = pivot(this.table, baseSpec(spec), this.kernelOptions());
       entry = {
         base,
-        levelBases,
+        spec,
+        levelBases: new Map(),
         table: spec.groups?.length ? materializeGroups(this.table, spec) : this.table,
-        bytes:
-          resultBytes(base) + levelBases.reduce((acc, r) => acc + resultBytes(r), 0),
+        bytes: resultBytes(base),
       };
       this.cache.set(key, entry);
       this.cacheBytesTotal += entry.bytes;
@@ -130,16 +179,43 @@ export class PivotEngine {
     const coreSpec = measureInRows
       ? { ...spec, valuesPosition: "inner" as const }
       : spec;
-    let result = finish(entry.base, coreSpec, entry.table, options);
+    let result = finish(entry.base, coreSpec, entry.table, options, this.kernelOptions());
     const wantSubtotals =
       (spec.subtotals !== undefined && spec.subtotals !== false) ||
       (spec.collapsedGroups?.length ?? 0) > 0;
     if (wantSubtotals && spec.rows.length > 1) {
-      result = mergeSubtotals(entry, coreSpec, result, options);
+      result = mergeSubtotals(
+        entry,
+        coreSpec,
+        result,
+        options,
+        this.kernelOptions(),
+        (level) => this.levelBase(key, entry, level),
+      );
     }
-    if (measureInRows) result = transposeMeasuresToRows(result, spec);
-    result.stats.computeMs = performance.now() - started;
+    if (measureInRows) {
+      result = transposeMeasuresToRows(result, spec, this.kernelOptions());
+    }
     return result;
+  }
+
+  /** Lazy subtotal base for one prefix level (computed on demand). */
+  private levelBase(key: string, entry: CacheEntry, level: number): PivotResult {
+    let base = entry.levelBases.get(level);
+    if (!base) {
+      this.stats.levelBaseComputes++;
+      base = pivot(
+        this.table,
+        baseSpec(entry.spec, entry.spec.rows.slice(0, level), true),
+        this.kernelOptions(),
+      );
+      entry.levelBases.set(level, base);
+      const bytes = resultBytes(base);
+      entry.bytes += bytes;
+      this.cacheBytesTotal += bytes;
+      this.evict(key);
+    }
+    return base;
   }
 
   /** Drop all cached aggregations (e.g. after replacing the table). */
@@ -233,13 +309,17 @@ function finish(
   spec: PivotSpec,
   table: ColumnarTable,
   options: Pick<PivotOptions, "customAggregators">,
+  kernelOptions: KernelOptions,
 ): PivotResult {
-  let result = postProcess(base, spec);
+  let result = postProcess(base, spec, kernelOptions);
   if (spec.values.some((m) => m.customAgg)) {
-    result = applyCustomAggregators(table, spec, result, options);
+    result = applyCustomAggregators(table, spec, result, {
+      ...kernelOptions,
+      ...options,
+    });
   }
   if (spec.calculatedFields?.length) {
-    result = applyCalculatedFields(result, spec);
+    result = applyCalculatedFields(result, spec, kernelOptions);
   }
   return result;
 }
@@ -265,12 +345,19 @@ interface Plane {
  * trimming. Calculated fields and custom summaries run after, in
  * finish(), as in pivot().
  */
-function postProcess(base: PivotResult, spec: PivotSpec): PivotResult {
+function postProcess(
+  base: PivotResult,
+  spec: PivotSpec,
+  kernelOptions: KernelOptions,
+): PivotResult {
   const M = base.measureNames.length;
   const groups = base.columnKeys.length;
   const dataRows = base.hasColumnGrandTotal ? base.rowCount - 1 : base.rowCount;
   const plane: Plane = {
-    cells: new Float64Array(base.cells),
+    cells: copyResultCells(base.cells, base.rowCount, base.columnCount, {
+      ...kernelOptions,
+      exactText: base.exactText !== undefined,
+    }),
     exactText: base.exactText ? [...base.exactText] : null,
     rowKeys: base.rowKeys.map((k) => [...k]),
     columnKeys: base.columnKeys.map((k) => [...k]),
@@ -303,7 +390,7 @@ function postProcess(base: PivotResult, spec: PivotSpec): PivotResult {
 
   const { order: rowOrder, others: othersRows } = orderRows(plane, spec);
   const colOrder = orderColumns(plane, spec);
-  return materialize(plane, spec, rowOrder, othersRows, colOrder, base);
+  return materialize(plane, spec, rowOrder, othersRows, colOrder, base, kernelOptions);
 }
 
 function index(plane: Plane, r: number, g: number, m: number): number {
@@ -374,6 +461,7 @@ function materialize(
   othersRows: number[],
   colOrder: number[],
   base: PivotResult,
+  kernelOptions: KernelOptions,
 ): PivotResult {
   const showRowTotal = spec.totals?.rowGrandTotal ?? true;
   const showColTotal = spec.totals?.columnGrandTotal ?? true;
@@ -383,9 +471,12 @@ function materialize(
   const outCols = groupSlots * M;
   const hasOthers = othersRows.length > 0;
   const outRows = rowOrder.length + (hasOthers ? 1 : 0) + (showColTotal ? 1 : 0);
-  const cells = new Float64Array(outRows * outCols).fill(Number.NaN);
+  const cells = allocateResultCells(outRows, outCols, {
+    ...kernelOptions,
+    exactText: plane.exactText !== null,
+  }).fill(Number.NaN);
   const exactText = plane.exactText
-    ? new Array<string | null>(outRows * outCols).fill(null)
+    ? allocateResultExactText(outRows, outCols, kernelOptions)
     : undefined;
 
   const dstColOf = (m: number, slot: number): number =>
@@ -464,9 +555,14 @@ function mergeSubtotals(
   spec: PivotSpec,
   base: PivotResult,
   options: Pick<PivotOptions, "customAggregators">,
+  kernelOptions: KernelOptions,
+  levelBase: (level: number) => PivotResult,
 ): PivotResult {
-  const levels: Array<{ result: PivotResult; byKey: Map<string, number> }> = [];
-  for (let level = 1; level < spec.rows.length; level++) {
+  const levels = new Map<
+    number,
+    { result: PivotResult; byKey: Map<string, number> }
+  >();
+  for (const level of neededSubtotalLevels(spec, base)) {
     const subSpec: PivotSpec = {
       ...spec,
       rows: spec.rows.slice(0, level),
@@ -476,17 +572,12 @@ function mergeSubtotals(
     delete subSpec.collapsedGroups;
     delete subSpec.topN;
     delete subSpec.topNOthers;
-    const subtotal = finish(
-      entry.levelBases[level - 1]!,
-      subSpec,
-      entry.table,
-      options,
-    );
+    const subtotal = finish(levelBase(level), subSpec, entry.table, options, kernelOptions);
     const byKey = new Map<string, number>();
     subtotal.rowKeys.forEach((key, i) =>
       byKey.set(key.map((k) => String(k ?? "")).join("\u0001"), i),
     );
-    levels.push({ result: subtotal, byKey });
+    levels.set(level, { result: subtotal, byKey });
   }
   const collapsed = new Set(spec.collapsedGroups ?? []);
   const position = spec.subtotals === "top" ? "top" : "bottom";
@@ -504,7 +595,7 @@ function mergeSubtotals(
       .map((k) => String(k ?? ""))
       .join("\u0001");
   const subtotalRow = (row: number, level: number): OutRow => {
-    const { result: subtotal, byKey } = levels[level - 1]!;
+    const { result: subtotal, byKey } = levels.get(level)!;
     const key = base.rowKeys[row]!.slice(0, level);
     return {
       kind: "subtotal",
@@ -555,9 +646,12 @@ function mergeSubtotals(
   }
 
   const cols = base.columnCount;
-  const cells = new Float64Array(out.length * cols);
+  const cells = allocateResultCells(out.length, cols, {
+    ...kernelOptions,
+    exactText: base.exactText !== undefined,
+  });
   const exactText = base.exactText
-    ? new Array<string | null>(out.length * cols).fill(null)
+    ? allocateResultExactText(out.length, cols, kernelOptions)
     : undefined;
   out.forEach((row, dst) => {
     if (row.sourceRow < 0) return;

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Memory-budget round 2 (external review): the result budget now
+  guarantees the **final** PivotResult — subtotal merge,
+  calculated fields, transpose, engine materialization and copies
+  all allocate through the single `budget.ts` gate, enforced by a
+  grep gate test in verify. PivotEngine/worker no longer defeat
+  sparse row reduction: on CC033 with topN/summaryFilter they fall
+  back to direct pivot() (`stats.fallbacks`), so pivot/engine/
+  worker outcomes match under memory limits (small-budget
+  differential matrix added). Subtotal level bases are lazy
+  (`stats.levelBaseComputes`): 6 dimensions without subtotals =
+  1 aggregation, not 6. `assertResultBudget` / `resultMatrixBytes`
+  / `isResultBudgetError` exported. Viewport materialization and
+  query cancellation remain unimplemented (documented).
+
 - Memory-budget guard + sparse aggregation (external-review P0):
   dense aggregation state is estimated before allocation
   (`measures x rowGroups x colGroups`); over `maxStateBytes`

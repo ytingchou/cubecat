@@ -169,7 +169,7 @@ function deserializeRollup(
     const cellBytes = bytes.subarray(cellsStart, cellsStart + cellCount * 8);
     if (cellBytes.length !== cellCount * 8) return null;
     // Copy into a fresh aligned buffer; the cached bytes stay immutable.
-    const cells = new Float64Array(cellCount);
+    const cells = new Float64Array(cellCount); // budget-exempt: bounded by stored payload length (checked above)
     new Uint8Array(cells.buffer).set(cellBytes);
     return {
       storedAt: header.storedAt,

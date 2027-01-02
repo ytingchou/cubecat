@@ -11,6 +11,12 @@ export {
   DEFAULT_MAX_STATE_BYTES,
   type KernelOptions,
 } from "./kernel.js";
+export {
+  assertResultBudget,
+  isResultBudgetError,
+  resultMatrixBytes,
+  type ResultBudgetOptions,
+} from "./budget.js";
 export { validatePivotSpec, assertValidPivotSpec } from "./validate.js";
 export {
   cellAt,

@@ -28,6 +28,26 @@ npm run verify       # build + test + bench — run before every PR
 5. Diagnostics use stable codes (`CC0xx`) with actionable `hint`s —
    agents self-repair from these; never make messages vaguer.
 6. React rendering stays virtualized: DOM nodes ∝ viewport, not data.
+7. **Engine/worker must not defeat the kernel's sparse/reduction
+   path.** Cached bases strip topN/summaryFilter; if materializing
+   a base exceeds `maxResultBytes` (CC033) but the spec can shrink
+   rows, fall back to direct `pivot()` so reduction runs on sparse
+   state first. Same spec + same budgets ⇒ same outcome on
+   pivot() / PivotEngine / worker (differential-tested).
+8. **Every result-matrix allocation goes through `budget.ts`**
+   (`allocateResultCells` / `allocateResultExactText` /
+   `copyResultCells`). Any new post-processing that rebuilds a
+   matrix (subtotal merge, calculated fields, transpose, …) must
+   use it; raw `new Float64Array` in kernel/pivot/engine/post
+   fails the grep gate (`test/budget-gate.test.ts`) unless marked
+   `budget-exempt:` with the bounding budget named. The final
+   returned PivotResult must fit `maxResultBytes`, always.
+9. **New PivotSpec fields enter the differential matrix** in the
+   same change: representative specs, seeded random specs, and
+   the small-budget memory-limit matrix (pivot/engine/worker).
+10. **Caches never precompute unrequested work (lazy principle).**
+    Subtotal level bases compute on first read, not at cache-entry
+    creation; a spec that reads no level pays for none.
 
 ## Where things live
 
