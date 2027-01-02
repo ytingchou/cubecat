@@ -8,3 +8,4 @@ examples/nextjs/package-lock.json
 next-env.d.ts
 test-results/
 playwright-report/
+__pycache__/

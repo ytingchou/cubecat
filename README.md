@@ -134,4 +134,4 @@ and [AGENTS.md](AGENTS.md). Roadmap and Excel/DevExpress parity matrix:
 MIT
 
 
-Async-job demo: `/async-job` with the Spring Boot example in `examples/spring-boot` (NDJSON + Arrow IPC endpoints; k8s Next.js + BFF topology in `docs/arrow-k8s.md`).
+Async-job demo: `/async-job` with the Spring Boot example in `examples/spring-boot` (NDJSON + Arrow IPC endpoints; k8s Next.js + BFF topology in `docs/arrow-k8s.md`). Flask → mORMot → Oracle 19c example in `examples/flask` with `/flask-bench` frontend (`docs/flask-mormot-oracle.md`).

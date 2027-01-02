@@ -1,0 +1,5 @@
+flask>=3.0
+gunicorn>=22.0
+# Optional: Arrow IPC + LZ4 endpoint (/api/arrow). Without it the
+# endpoint returns 501 and NDJSON+gzip streaming is the path.
+# pyarrow>=17.0
