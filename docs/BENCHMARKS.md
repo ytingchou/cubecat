@@ -327,8 +327,7 @@ Honest reading:
   main thread in this bench. NDJSON streaming yielded well
   (1 long task, the ~1 s final build); Arrow conversion blocked
   in 12 long tasks up to 623 ms. Production should parse in the
-  Worker (`@cubecat/core/worker`); that path is not what was
-  measured here.
+  Worker (`@cubecat/core/worker`) — measured in the next section.
 - Interactions at 170k rows cost ~200–260 ms because each one
   re-pivots the full table on the main thread; `PivotEngine`
   caching / worker execution would cut the sort/filter cases,
@@ -337,3 +336,68 @@ Honest reading:
   data with correlated dimensions (36-row result), localhost
   transfer (no real network), Flask simulator instead of real
   mORMot/Oracle, 2 rounds for the load scenarios.
+
+## Worker path in Chrome: loadUrl + PivotEngine (2027-01-02)
+
+Method: same shape/pivot/server as the full matrix above
+(170,000 rows × 100 cols, 329.5 MB pre-gzip NDJSON from the Flask
+BFF), page `/chrome-worker`, driven by
+`bench-compare/chrome/run-worker.mjs`; raw output in
+`bench-compare/chrome/results-worker.json`. Fetch+stream-parse run
+inside the `@cubecat/core/worker` Web Worker (`loadUrl`), pivots go
+through the worker's long-lived `PivotEngine`, result matrices
+transfer back zero-copy. 2 rounds, fresh page per round, medians.
+Heap/long tasks are **main-thread** observations
+(`performance.memory` / `PerformanceObserver` on the page); the
+worker's own heap is not observable from the page without
+cross-origin isolation, so total process memory is not claimed
+here — the columnar table (~81 MB, previous section) lives in the
+worker instead of on the main thread.
+
+**Arrow note:** the worker protocol has no Arrow loader
+(`load`/`loadCsv`/`loadJson`/`loadUrl` only), so Arrow+LZ4 remains
+main-thread-only today; this section measures NDJSON only rather
+than faking an Arrow worker path.
+
+| 170k rows × 100 cols, NDJSON | Main thread (above) | Worker |
+|---|---:|---:|
+| Streamed bytes (post-decode) | 329.5 MB | 329.5 MB |
+| Fetch+stream+parse wall | 33.6 s | 34.3 s |
+| Main-thread peak heap (sampled) | 469 MB | **3.6 MB** |
+| Main-thread retained heap | 85.9 MB | **4.0 MB** |
+| Main-thread long tasks during load | 1 (max 1,055 ms) | **0** |
+| Progress events | — | 2,888 (median gap 5.3 ms, max 83 ms, first at 89 ms) |
+| First pivot (36×26) | 208 ms compute | 252 ms round-trip, 425 ms incl. render |
+| Repeat / show-as / sort pivot | full re-pivot each | **3.7 / 3.1 / 2.0 ms** (engine cache) |
+| Scroll fps / worst frame / long tasks | 60 / 16.8 ms / 0 | 60 / 16.8 ms / 0 |
+| DOM nodes | 313 | 314 |
+
+Interaction latency (trigger→rendered, same triggers as above):
+header sort click **32 ms** (was 257 ms — sort reuses the cached
+aggregation), header filter open 33 ms, header filter apply
+258 ms (filter change re-aggregates, same class as main thread's
+231 ms), change-dimension re-pivot 200 ms (was 196 ms — new
+dimensions are a full aggregation either way). Exactness:
+PRICE grand total `254,620,836.805` identical to both
+main-thread paths.
+
+Honest reading:
+
+- **The worker removes load jank and main-thread memory, not
+  load time.** Wall is unchanged (34.3 s vs 33.6 s) because it is
+  Flask-simulator generation-bound on shared CPU (see above);
+  what changes is where the work happens: main-thread peak heap
+  469 MB → 3.6 MB, retained 85.9 MB → 4.0 MB, zero long tasks
+  during a 330 MB stream-parse, progress every ~5 ms median.
+- **Engine cache is the interaction win**: repeat/show-as/sort
+  pivots drop from ~200 ms full re-aggregation to 2–4 ms
+  round-trips. Filter/dimension changes still re-aggregate
+  (~200–260 ms) — no cache can help a genuinely new grouping.
+- First pivot round-trip (252 ms) is slightly above main-thread
+  compute (208 ms): postMessage + transfer + engine overhead on
+  a small 36×26 result; render-inclusive 425 ms vs 330 ms.
+  Noise class on shared CPU, but the direction (worker ≠ free)
+  is real for one-shot pivots.
+- Limitations: worker heap unmeasured (see method), NDJSON only
+  (no Arrow worker loader), headless-shell, simulated data,
+  localhost, 2 rounds, same shared-CPU caveats as above.
