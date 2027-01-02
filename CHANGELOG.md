@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Full Chrome measurement matrix (`/chrome-full` bench page +
+  `bench-compare/chrome/run-full.mjs`, Flask example gains dev
+  CORS): 170k rows × 100 cols E2E in headless Chromium — 329.5 MB
+  NDJSON streamed/pivoted in-browser (85.9 MB retained heap,
+  469 MB sampled peak, 60 fps scroll, ~200 ms interactions),
+  Arrow+LZ4 at 65.0 MB on the wire with lower peak heap, and the
+  10k×10k sparse case in-browser (TopN ~183 ms, unreduced CC033
+  ~109 ms, no crash). Numbers and caveats in docs/BENCHMARKS.md.
+
 - Memory-budget round 2 (external review): the result budget now
   guarantees the **final** PivotResult — subtotal merge,
   calculated fields, transpose, engine materialization and copies

@@ -246,3 +246,94 @@ measured locally (Node, same machine class as above):
 
 Dense-path performance is unchanged (planner is one estimate
 before allocation).
+
+## Full Chrome matrix: 300 MB E2E, Arrow, interactions, sparse (2027-01-02)
+
+Method: Playwright headless Chromium 161.0.8219.4 (headless-shell),
+page `/chrome-full` in the Next.js example, driven by
+`bench-compare/chrome/run-full.mjs`; raw output in
+`bench-compare/chrome/results-full.json`. The browser fetches the
+Flask BFF example (`examples/flask`, simulated Oracle extract,
+direct browser→Flask, no Next.js relay) projected to exactly
+**100 columns** (22 text dims + TXN_MONTH + 35 ints + 42
+NUMBER(20,6) decimal-text fields) at **170,000 rows**. Pivot:
+rows DIM_00 × DIM_23, columns TXN_MONTH, sum PRICE/COST outer
+with subtotals, 36×26 result; Canvas + DOM grid both rendered
+(DOM-node count covers both). Heap =
+`performance.memory.usedJSHeapSize` with
+`--enable-precise-memory-info`; peak sampled every 100 ms
+in-page, retained after forced GC (`--expose-gc`), baseline
+3.6 MB. Scroll = 3 s programmatic sweep of the Canvas viewport.
+Interaction latency = trigger to rendered (2 rAF), each including
+a full 170k-row re-pivot. 2 rounds ndjson/arrow, 3 sparse,
+fresh page per round, medians below. Shared/cloud CPU, server and
+browser on the same 4 vCPU box: absolute times ±20% or worse.
+
+| 170k rows × 100 cols | NDJSON+gzip | Arrow IPC+LZ4 |
+|---|---:|---:|
+| Streamed bytes (browser-counted) | 329.5 MB post-decode | **65.0 MB** on the wire |
+| First byte | 32 ms | 2,281 ms |
+| Fetch+stream+parse wall | 33.6 s | **14.8 s** |
+| Columnar size | **80.9 MB** | 103.6 MB |
+| Peak heap (sampled) | 469 MB | **287 MB** |
+| Retained heap after GC | **85.9 MB** | 108.6 MB |
+| Pivot (36×26, dense) | 208 ms | 210 ms |
+| Pivot+render | 330 ms | 328 ms |
+| Scroll fps / worst frame | **60 / 16.8 ms** | **60 / 16.8 ms** |
+| Long tasks during scroll | **0** | **0** |
+| Long tasks during load | 1 (max 1,055 ms) | 12 (max 623 ms) |
+| DOM nodes (Canvas+DOM grids) | 313 | 314 |
+
+Exactness cross-check: PRICE grand total `254,620,836.805`
+(exact decimal text) identical on both paths.
+
+Interaction latency (ndjson rounds, trigger→rendered incl.
+re-pivot): header sort click **257 ms**, header filter open
+**42 ms**, header filter apply (uncheck member) **231 ms**,
+change-dimension re-pivot **196 ms**.
+
+Sparse/high-cardinality in Chrome (10,000 rows, 10k×10k groups,
+3 rounds): unreduced pivot throws **CC033 in ~109 ms**, page
+stays alive, peak heap 19.7 MB; `topN: 10, topNOthers: true`
+succeeds via sparse execution in **~183 ms**, 12×10,001 result,
+grand total exactly 10,000, retained heap 11.9 MB. No crash,
+no gigabyte allocation.
+
+Honest reading:
+
+- **The 300 MB claim now has a Chrome E2E number**: 329.5 MB of
+  NDJSON (pre-gzip size, counted after browser gzip decode)
+  streamed, parsed and pivoted in-browser without crashing;
+  retained heap 85.9 MB against an 80.9 MB columnar table, and
+  the result scrolls at 60 fps with zero long tasks.
+- **Load wall time here is server-generation-bound, not
+  browser-parse-bound.** The Flask simulator generates and
+  gzips/LZ4-compresses on the same shared CPU (its standalone
+  stream times were ~32 s NDJSON / ~13 s Arrow, matching the
+  walls above). Browser-side parse alone was measured in Node
+  at ~16 s (NDJSON) vs ~2.1 s (Arrow+LZ4) for this shape; a real
+  BFF serving a cached extract removes the generation cost, and
+  Arrow's first-byte delay (first 16k-row batch must be built)
+  is a simulator artifact. Do not quote 33.6 s / 14.8 s as
+  frontend parse times.
+- **Peak heap is the uncomfortable number**: 469 MB (NDJSON) /
+  287 MB (Arrow) sampled during load, vs 86/109 MB retained.
+  Streaming keeps the *retained* footprint columnar-sized, but
+  builder growth + chunk buffers + GC lag spike well above it.
+  Arrow peaks lower and transfers 5× fewer bytes, but retains
+  more (103.6 MB columnar — int32 dictionary codes and
+  decimal128 planes vs the NDJSON builder's adaptive widths).
+- **Main-thread jank during load is real**: parsing ran on the
+  main thread in this bench. NDJSON streaming yielded well
+  (1 long task, the ~1 s final build); Arrow conversion blocked
+  in 12 long tasks up to 623 ms. Production should parse in the
+  Worker (`@cubecat/core/worker`); that path is not what was
+  measured here.
+- Interactions at 170k rows cost ~200–260 ms because each one
+  re-pivots the full table on the main thread; `PivotEngine`
+  caching / worker execution would cut the sort/filter cases,
+  but was not used here.
+- Limitations: headless-shell (no GPU compositing), simulated
+  data with correlated dimensions (36-row result), localhost
+  transfer (no real network), Flask simulator instead of real
+  mORMot/Oracle, 2 rounds for the load scenarios.

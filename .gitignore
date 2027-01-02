@@ -10,3 +10,5 @@ test-results/
 playwright-report/
 __pycache__/
 docs/assets/*.png
+
+bench-compare/chrome/.flask-cache/

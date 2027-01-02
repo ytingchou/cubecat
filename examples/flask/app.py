@@ -32,6 +32,15 @@ from flask import Flask, Response, jsonify, request
 
 app = Flask(__name__)
 
+
+@app.after_request
+def cors(response):
+    # Dev only: lets the Next.js bench pages (different localhost
+    # port) fetch this BFF directly from the browser, the way prod
+    # same-origin ingress would. Tighten/remove behind real auth.
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    return response
+
 MORMOT_BASE_URL = os.environ.get("MORMOT_BASE_URL", "")  # e.g. http://mormot-svc:8080
 MORMOT_AUTH = os.environ.get("MORMOT_AUTH", "")  # forwarded as Authorization header
 CACHE_DIR = Path(os.environ.get("CUBECAT_CACHE_DIR", ".cache"))

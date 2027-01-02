@@ -146,7 +146,11 @@ export default function Page({ rows }: { rows: Record<string, unknown>[] }) {
    with progress events (`client.loadCsv(file, onProgress)`). Loading is
    the honest cost at 300 MB scale: NDJSON parse is ~16 s for a ~353 MB
    payload in Node measurement, Arrow+LZ4 brings that to ~2.1 s; after
-   ingest, pivot/scroll/edit are the fast part (see benchmarks).
+   ingest, pivot/scroll/edit are the fast part. Full Chrome E2E
+   (170k × 100 cols, Flask BFF → browser): 329.5 MB NDJSON streamed and
+   pivoted in-browser, 85.9 MB retained heap, 60 fps scroll, ~200 ms
+   interactions; Arrow+LZ4 transfers 65.0 MB with a lower peak heap —
+   see [docs/BENCHMARKS.md](docs/BENCHMARKS.md#full-chrome-matrix-300-mb-e2e-arrow-interactions-sparse-2027-01-02).
 6. **Canvas renderer** — `CanvasPivotGrid` paints only the viewport to a
    sticky canvas: O(1) DOM nodes, dirty-region repaint, same Excel
    keyboard/selection/editing as the DOM grid.
